@@ -1,6 +1,6 @@
 import { supabase } from '../db/supabase.js'
 import { sendMessage, sendButtons, sendList } from './whatsapp.js'
-import { findAndDispatch, vendorResponds } from '../services/matching.js'
+import { vendorResponds, getNearbyVendorsByCoords, selectVendorForRequest } from '../services/matching.js'
 import { notifyBuyerVendorAccepted } from '../services/notification.js'
 import { handleRating } from './rating.js'
 import { isAdmin, handleAdminCommand } from './admin.js'
@@ -8,10 +8,14 @@ import { STATES, STATE_CENTERS, LGAS_BY_STATE, stateTitle } from '../data/nigeri
 
 const sessions = new Map()
 
-// WhatsApp interactive lists allow a MAXIMUM of 10 rows total. We show 9 items
-// per page and reserve the 10th slot for a "Show more" row when needed.
-const PAGE = 9
+// Set REGISTRATION_URL in the environment to your live vendor-registration site.
+const REG_URL = process.env.REGISTRATION_URL || 'https://localconnect-registration.onrender.com'
+
+// WhatsApp interactive lists allow a MAXIMUM of 10 rows total. We show 8 items
+// per page and reserve the last 2 slots for "Back" and "Show more" rows.
+const PAGE = 8
 const MORE = '__more'
+const BACK = '__back'
 
 const CATEGORIES = [
   { id: 'home_repairs',   title: 'Home & Repairs' },
@@ -181,6 +185,12 @@ export async function handleIncomingMessage(phone, msg) {
     return
   }
 
+  // Global back — step backwards in the flow
+  if (trimmed === BACK || lower === 'back') {
+    await handleBack(phone, session)
+    return
+  }
+
   // Admin commands
   if (isAdmin(phone)) {
     const handled = await handleAdminCommand(phone, trimmed)
@@ -228,6 +238,9 @@ export async function handleIncomingMessage(phone, msg) {
     case 'selecting_lga':
       await handleLgaSelect(phone, trimmed, session)
       break
+    case 'selecting_vendor':
+      await handleVendorSelect(phone, trimmed, session)
+      break
     case 'awaiting_area_text':
       await handleAreaText(phone, trimmed, session)
       break
@@ -270,7 +283,7 @@ async function handleIdle(phone, text, session) {
 
   if (wantsRegister || text === 'be_a_vendor') {
     await sendMessage(phone,
-      `To register as a vendor, fill in this short form — takes 3 minutes:\n\n👉 https://localconnect-registration.onrender.com\n\nYou will need:\n• Your passport photo\n• A short 30-second video introduction\n• Your service area / town\n\nOnce submitted, we review and activate your profile within *24 hours*. You will be notified on WhatsApp.`)
+      `To register as a vendor, fill in this short form — takes 3 minutes:\n\n👉 ${REG_URL}\n\nYou will need:\n• Your passport photo\n• A short 30-second video introduction\n• Your service area / town\n\nOnce submitted, we review and activate your profile within *24 hours*. You will be notified on WhatsApp.`)
     return
   }
 
@@ -289,10 +302,17 @@ function paginate(items, page) {
   return { slice, hasMore }
 }
 
+// Append "◂ Back" and "Show more ▸" navigation rows (kept within the 10-row cap).
+function withNav(rows, { hasMore, extraLastRow } = {}) {
+  rows.push({ id: BACK, title: '◂ Back' })
+  if (hasMore) rows.push({ id: MORE, title: 'Show more ▸' })
+  else if (extraLastRow) rows.push(extraLastRow)
+  return rows
+}
+
 async function renderCategories(phone, page) {
   const { slice, hasMore } = paginate(CATEGORIES, page)
-  const rows = slice.map(c => ({ id: c.id, title: c.title }))
-  if (hasMore) rows.push({ id: MORE, title: 'Show more ▸' })
+  const rows = withNav(slice.map(c => ({ id: c.id, title: c.title })), { hasMore })
   await sendList(phone, 'What service do you need? Select the category that best matches.', 'Categories',
     [{ title: 'Service Categories', rows }])
 }
@@ -301,17 +321,15 @@ async function renderServices(phone, categoryId, page) {
   const all = SERVICES_BY_CATEGORY[categoryId] || []
   const category = CATEGORIES.find(c => c.id === categoryId) || { title: 'Services' }
   const { slice, hasMore } = paginate(all, page)
-  const rows = slice.map(s => ({ id: s.id, title: s.title }))
-  if (hasMore) rows.push({ id: MORE, title: 'Show more ▸' })
-  else rows.push({ id: 'other', title: 'Other / Not listed' })
+  const rows = withNav(slice.map(s => ({ id: s.id, title: s.title })),
+    { hasMore, extraLastRow: { id: 'other', title: 'Other / Not listed' } })
   await sendList(phone, `Select the service you need under *${category.title}*:`, 'Services',
     [{ title: category.title, rows }])
 }
 
 async function renderStates(phone, page) {
   const { slice, hasMore } = paginate(STATES, page)
-  const rows = slice.map(s => ({ id: s.id, title: s.title }))
-  if (hasMore) rows.push({ id: MORE, title: 'Show more ▸' })
+  const rows = withNav(slice.map(s => ({ id: s.id, title: s.title })), { hasMore })
   await sendList(phone, 'Which *state* do you need the service in?', 'Select State',
     [{ title: 'States', rows }])
 }
@@ -319,10 +337,23 @@ async function renderStates(phone, page) {
 async function renderLgas(phone, stateId, page) {
   const all = (LGAS_BY_STATE[stateId] || []).map(name => ({ id: name, title: name }))
   const { slice, hasMore } = paginate(all, page)
-  const rows = slice.map(r => ({ id: r.id, title: r.title }))
-  if (hasMore) rows.push({ id: MORE, title: 'Show more ▸' })
+  const rows = withNav(slice.map(r => ({ id: r.id, title: r.title })), { hasMore })
   await sendList(phone, `Select your *Local Government Area* in ${stateTitle(stateId)}:`, 'Select LGA',
     [{ title: `${stateTitle(stateId)} LGAs`, rows }])
+}
+
+// Buyer-picks-vendor list. Each row id is `v::<uuid>`.
+async function renderVendors(phone, session, page) {
+  const candidates = session.data.candidates || []
+  const { slice, hasMore } = paginate(candidates, page)
+  const rows = slice.map(v => ({
+    id: `v::${v.id}`,
+    title: v.full_name?.slice(0, 24) || 'Vendor',
+    description: `${v.rating > 0 ? '⭐' + v.rating : 'New'} · ${v.distance_km != null ? v.distance_km.toFixed(1) + 'km' : ''}${v.nin_verified ? ' · ✅' : ''}`
+  }))
+  withNav(rows, { hasMore })
+  await sendList(phone, `Choose a *${session.data.serviceLabel}* — these are available near you. The one you pick gets the job.`,
+    'Choose Vendor', [{ title: 'Available Vendors', rows }])
 }
 
 // ── CATEGORY → SERVICE ──────────────────────────────────────────────────────────
@@ -365,7 +396,7 @@ async function handleServiceSelect(phone, rowId, session) {
     if (found) { serviceLabel = found.title; break }
   }
 
-  await promptLocation(phone, { step: 'selecting_service', data: { serviceType: rowId, serviceLabel } })
+  await promptLocation(phone, { step: 'selecting_service', data: { ...session.data, serviceType: rowId, serviceLabel } })
 }
 
 async function handleCustomService(phone, text, session) {
@@ -373,7 +404,7 @@ async function handleCustomService(phone, text, session) {
     await sendMessage(phone, `Please type what service you need (at least 3 characters).`)
     return
   }
-  await promptLocation(phone, { step: 'awaiting_custom_service', data: { serviceType: 'other', serviceLabel: text } })
+  await promptLocation(phone, { step: 'awaiting_custom_service', data: { ...session.data, serviceType: 'other', serviceLabel: text } })
 }
 
 // ── LOCATION FLOW ───────────────────────────────────────────────────────────────
@@ -406,7 +437,7 @@ async function handleConfirmLocation(phone, rowId, session) {
     const lat = coords?.[1] ?? STATE_CENTERS[buyer.state]?.[0]
     const lng = coords?.[0] ?? STATE_CENTERS[buyer.state]?.[1]
     const locationText = buyer.area ? `${buyer.area}, ${buyer.lga}` : `${buyer.lga}, ${stateTitle(buyer.state)}`
-    await goToDescription(phone, session, {
+    await proceedAfterLocation(phone, session, {
       state: buyer.state, lga: buyer.lga, area: buyer.area, lat, lng, locationText
     })
     return
@@ -506,29 +537,123 @@ async function handleLocationInput(phone, msg, text, session) {
     locationText = `${text}, ${lga}`
   }
 
-  await goToDescription(phone, session, { state, lga, area, lat, lng, locationText })
+  await proceedAfterLocation(phone, session, { state, lga, area, lat, lng, locationText })
 }
 
-async function goToDescription(phone, session, loc) {
+async function proceedAfterLocation(phone, session, loc) {
   // Persist the buyer's location so we don't ask again next time
   await saveBuyerLocation(phone, loc)
+  await showVendors(phone, { step: 'selecting_vendor', data: { ...session.data, ...loc } })
+}
+
+// Show all available vendors near the buyer so THEY pick one (no accept/reject step).
+async function showVendors(phone, session) {
+  const { lat, lng, serviceType, serviceLabel, locationText } = session.data
+
+  let vendors = []
+  try {
+    vendors = await getNearbyVendorsByCoords(lat, lng, serviceType)
+  } catch (err) {
+    vendors = []
+  }
+
+  if (!vendors.length) {
+    sessions.set(phone, { step: 'idle' })
+    await sendMessage(phone,
+      `No *${serviceLabel}* vendors are available near *${locationText}* right now.\n\nPlease try again later, or type *MENU* to search a different service.`)
+    return
+  }
+
+  const data = { ...session.data, candidates: vendors }
+  sessions.set(phone, { step: 'selecting_vendor', data, pager: { kind: 'vendor', page: 0 } })
+  await renderVendors(phone, { data }, 0)
+}
+
+async function handleVendorSelect(phone, rowId, session) {
+  if (rowId === MORE) {
+    const page = (session.pager?.page || 0) + 1
+    await renderVendors(phone, session, page)
+    sessions.set(phone, { ...session, pager: { ...session.pager, page } })
+    return
+  }
+
+  const match = rowId.match(/^v::(.+)$/)
+  const vendor = match && (session.data.candidates || []).find(v => v.id === match[1])
+  if (!vendor) {
+    await renderVendors(phone, session, 0)
+    sessions.set(phone, { ...session, pager: { kind: 'vendor', page: 0 } })
+    return
+  }
 
   sessions.set(phone, {
     step: 'awaiting_description',
-    data: { ...session.data, ...loc }
+    data: { ...session.data, selectedVendorId: vendor.id, selectedVendorName: vendor.full_name }
   })
 
   await sendMessage(phone,
-    `📍 Location set — *${loc.locationText}*\n\nAny extra details about the job? (Optional)\n\nFor example: _"leaking pipe under kitchen sink"_ or _"full house cleaning, 3 bedrooms"_\n\nOr reply *SKIP* to continue.`)
+    `You picked *${vendor.full_name}*.\n\nAny details about the job? (Optional)\n\nFor example: _"leaking pipe under kitchen sink"_ or _"full house cleaning, 3 bedrooms"_.\n\nOr reply *SKIP* to continue.`)
 }
 
-// ── DESCRIPTION → DISPATCH ───────────────────────────────────────────────────────
+// Step backwards one level in the flow.
+async function handleBack(phone, session) {
+  const step = session.step
+  const d = session.data || {}
+
+  if (step === 'selecting_service') {
+    await renderCategories(phone, 0)
+    sessions.set(phone, { step: 'selecting_category', data: d, pager: { kind: 'category', page: 0 } })
+    return
+  }
+  if (step === 'selecting_state' || step === 'confirm_location' || step === 'awaiting_custom_service') {
+    if (d.category) {
+      await renderServices(phone, d.category, 0)
+      sessions.set(phone, { step: 'selecting_service', data: d, pager: { kind: 'service', page: 0, ctx: d.category } })
+    } else {
+      await renderCategories(phone, 0)
+      sessions.set(phone, { step: 'selecting_category', data: d, pager: { kind: 'category', page: 0 } })
+    }
+    return
+  }
+  if (step === 'selecting_lga' || step === 'awaiting_area_text') {
+    await renderStates(phone, 0)
+    sessions.set(phone, { ...session, step: 'selecting_state', pager: { kind: 'state', page: 0 } })
+    return
+  }
+  if (step === 'awaiting_location') {
+    if (d.state && LGAS_BY_STATE[d.state]) {
+      await renderLgas(phone, d.state, 0)
+      sessions.set(phone, { ...session, step: 'selecting_lga', pager: { kind: 'lga', page: 0, ctx: d.state } })
+    } else {
+      await renderStates(phone, 0)
+      sessions.set(phone, { ...session, step: 'selecting_state', pager: { kind: 'state', page: 0 } })
+    }
+    return
+  }
+  if (step === 'selecting_vendor') {
+    await promptLocation(phone, { step, data: { serviceType: d.serviceType, serviceLabel: d.serviceLabel, category: d.category } })
+    return
+  }
+  if (step === 'awaiting_description') {
+    await renderVendors(phone, session, 0)
+    sessions.set(phone, { ...session, step: 'selecting_vendor', pager: { kind: 'vendor', page: 0 } })
+    return
+  }
+  // Anything else → main menu
+  sessions.set(phone, { step: 'idle' })
+  await handleIdle(phone, 'menu', { step: 'idle' })
+}
+
+// ── DESCRIPTION → MATCH THE SELECTED VENDOR ──────────────────────────────────────
 async function handleDescription(phone, text, session) {
   const description = text.toLowerCase() === 'skip' ? null : text
-  const { serviceType, serviceLabel, lat, lng, locationText } = session.data
+  const { serviceType, serviceLabel, lat, lng, locationText, selectedVendorId } = session.data
 
-  await sendMessage(phone,
-    `Searching for a *${serviceLabel}* near *${locationText}*...\n\nWe are contacting available vendors now. You will hear back in a few minutes.`)
+  sessions.set(phone, { step: 'idle' })
+
+  if (!selectedVendorId) {
+    await sendMessage(phone, `Something went wrong — no vendor selected. Please type *MENU* and try again.`)
+    return
+  }
 
   const buyer = await getOrCreateBuyer(phone)
 
@@ -549,18 +674,31 @@ async function handleDescription(phone, text, session) {
     .select()
     .single()
 
-  sessions.set(phone, { step: 'idle' })
-
   if (error || !request) {
     await sendMessage(phone, `Something went wrong creating your request. Please type *MENU* and try again.`)
     return
   }
 
-  const result = await findAndDispatch(request.id)
-  if (result?.status === 'no_vendors') {
-    await sendMessage(phone,
-      `No *${serviceLabel}* vendors are available in your area right now.\n\nPlease try again later or type *MENU* to search for a different service.`)
+  // Lock the match to the vendor the buyer chose + create the job
+  await selectVendorForRequest(request.id, selectedVendorId, buyer.id)
+
+  const { data: vendor } = await supabase
+    .from('vendors')
+    .select('*')
+    .eq('id', selectedVendorId)
+    .single()
+
+  if (!vendor) {
+    await sendMessage(phone, `That vendor is no longer available. Please type *MENU* to choose another.`)
+    return
   }
+
+  // Tell the buyer how to pay and unlock the vendor's contact
+  await notifyBuyerVendorAccepted(buyer, vendor, request.id)
+
+  // Give the vendor a heads-up (they don't accept/reject — the buyer chose them)
+  await sendMessage(vendor.phone,
+    `Good news ${vendor.full_name?.split(' ')[0] || ''}! A customer selected you for a *${serviceLabel}* job at *${locationText}*.\n\nThey will reach out to you shortly after paying the connection fee. Please keep your phone handy!`)
 }
 
 // ── VENDOR RESPONSE ───────────────────────────────────────────────────────────

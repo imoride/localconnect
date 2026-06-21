@@ -143,3 +143,35 @@ export async function vendorResponds(dispatchLogId, vendorId, response) {
 export async function getAvailableVendorsForBuyer(location, serviceType) {
   return await getNearbyVendors(location, serviceType, MAX_SEARCH_RADIUS_KM)
 }
+
+// Buyer-picks-vendor flow: list nearby available vendors directly from coordinates.
+export async function getNearbyVendorsByCoords(lat, lng, serviceType, radiusKm = MAX_SEARCH_RADIUS_KM) {
+  const { data, error } = await supabase.rpc('vendors_near_location', {
+    lat, lng, service: serviceType, radius_km: radiusKm
+  })
+  if (error) throw error
+  return data || []
+}
+
+// Create the match + job when a buyer selects a specific vendor (no accept/reject step).
+export async function selectVendorForRequest(requestId, vendorId, buyerId) {
+  await supabase
+    .from('service_requests')
+    .update({ status: 'matched', matched_vendor_id: vendorId })
+    .eq('id', requestId)
+
+  const { data: existingJob } = await supabase
+    .from('jobs')
+    .select('id')
+    .eq('request_id', requestId)
+    .maybeSingle()
+
+  if (!existingJob) {
+    await supabase.from('jobs').insert({
+      request_id: requestId,
+      vendor_id: vendorId,
+      buyer_id: buyerId,
+      status: 'confirmed'
+    })
+  }
+}

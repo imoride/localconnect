@@ -31,7 +31,9 @@ services:
       - key: CONNECTION_FEE_NAIRA
         value: "500"
       - key: APP_URL
-        value: https://localconnect-api.onrender.com
+        value: https://localconnect-779p.onrender.com
+      - key: REGISTRATION_URL
+        value: https://localconnect-registration.onrender.com
       - key: ADMIN_PHONES
         sync: false
       - key: ADMIN_API_KEY
