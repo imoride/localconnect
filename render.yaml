@@ -1,0 +1,37 @@
+services:
+  - type: web
+    name: localconnect-api
+    env: node
+    region: frankfurt
+    plan: free
+    rootDir: backend
+    buildCommand: npm install
+    startCommand: node src/index.js
+    envVars:
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SERVICE_KEY
+        sync: false
+      - key: TERMII_API_KEY
+        sync: false
+      - key: TERMII_SENDER_ID
+        value: LocalCnnct
+      - key: PAYSTACK_SECRET_KEY
+        sync: false
+      - key: PAYSTACK_PUBLIC_KEY
+        sync: false
+      - key: CONNECTION_FEE_NAIRA
+        value: "500"
+      - key: APP_URL
+        sync: false
+      - key: PORT
+        value: "3000"
+      - key: NODE_ENV
+        value: production
+
+  - type: web
+    name: localconnect-registration
+    env: static
+    rootDir: registration-form
+    buildCommand: ""
+    staticPublishPath: .

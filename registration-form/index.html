@@ -1,0 +1,452 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>LocalConnect — Vendor Registration</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: #f5f7fa; color: #1a1a2e; }
+
+    .header { background: #16213e; color: white; padding: 20px; text-align: center; }
+    .header h1 { font-size: 1.5rem; }
+    .header p { font-size: 0.9rem; color: #aaa; margin-top: 4px; }
+
+    .container { max-width: 600px; margin: 24px auto; padding: 0 16px 40px; }
+
+    .card { background: white; border-radius: 12px; padding: 24px; margin-bottom: 20px; box-shadow: 0 2px 8px rgba(0,0,0,0.06); }
+    .card h2 { font-size: 1rem; color: #16213e; margin-bottom: 16px; border-bottom: 2px solid #4361ee; padding-bottom: 8px; }
+
+    label { display: block; font-size: 0.85rem; font-weight: 600; color: #555; margin-bottom: 6px; margin-top: 14px; }
+    input, select, textarea { width: 100%; padding: 12px; border: 1.5px solid #ddd; border-radius: 8px; font-size: 0.95rem; outline: none; transition: border 0.2s; }
+    input:focus, select:focus, textarea:focus { border-color: #4361ee; }
+
+    .services-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
+    .service-item { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border: 1.5px solid #ddd; border-radius: 8px; cursor: pointer; font-size: 0.85rem; transition: all 0.2s; }
+    .service-item input[type=checkbox] { width: auto; margin: 0; }
+    .service-item:has(input:checked) { border-color: #4361ee; background: #eef1ff; color: #4361ee; font-weight: 600; }
+
+    .otp-row { display: flex; gap: 8px; }
+    .otp-row input { flex: 1; }
+    .otp-btn { padding: 12px 16px; background: #16213e; color: white; border: none; border-radius: 8px; cursor: pointer; font-size: 0.85rem; white-space: nowrap; }
+    .otp-btn:disabled { background: #aaa; cursor: not-allowed; }
+
+    .file-upload { border: 2px dashed #ddd; border-radius: 8px; padding: 20px; text-align: center; cursor: pointer; transition: border 0.2s; }
+    .file-upload:hover { border-color: #4361ee; }
+    .file-upload input { display: none; }
+    .file-upload .icon { font-size: 2rem; margin-bottom: 8px; }
+    .file-upload p { font-size: 0.85rem; color: #888; }
+    .file-upload.has-file { border-color: #28a745; background: #f0fff4; }
+
+    .record-btn { display: flex; align-items: center; gap: 10px; padding: 12px 16px; background: #f5f7fa; border: 1.5px solid #ddd; border-radius: 8px; cursor: pointer; font-size: 0.9rem; width: 100%; }
+    .record-btn.recording { background: #fff0f0; border-color: #e74c3c; color: #e74c3c; animation: pulse 1s infinite; }
+    @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.6; } }
+
+    .location-btn { width: 100%; padding: 12px; background: #eef1ff; color: #4361ee; border: 1.5px solid #4361ee; border-radius: 8px; cursor: pointer; font-size: 0.9rem; font-weight: 600; }
+    .location-status { font-size: 0.8rem; color: #28a745; margin-top: 6px; display: none; }
+
+    .submit-btn { width: 100%; padding: 16px; background: #4361ee; color: white; border: none; border-radius: 10px; font-size: 1rem; font-weight: 700; cursor: pointer; margin-top: 8px; transition: background 0.2s; }
+    .submit-btn:hover { background: #3451d1; }
+    .submit-btn:disabled { background: #aaa; cursor: not-allowed; }
+
+    .note { font-size: 0.78rem; color: #888; margin-top: 6px; }
+    .required { color: #e74c3c; }
+
+    .success-screen { display: none; text-align: center; padding: 40px 20px; }
+    .success-screen .icon { font-size: 4rem; margin-bottom: 16px; }
+    .success-screen h2 { color: #28a745; margin-bottom: 8px; }
+    .success-screen p { color: #555; line-height: 1.6; }
+  </style>
+</head>
+<body>
+
+<div class="header">
+  <h1>🔗 LocalConnect</h1>
+  <p>Register as a Service Vendor</p>
+</div>
+
+<div class="container">
+
+  <div id="success-screen" class="card success-screen">
+    <div class="icon">🎉</div>
+    <h2>Registration Submitted!</h2>
+    <p>Thank you for registering. We will review your profile and activate it within <strong>24 hours</strong>.<br><br>
+    You will receive a WhatsApp message on your registered number once your account is active.<br><br>
+    Start receiving job requests as soon as you're approved!</p>
+  </div>
+
+  <form id="reg-form">
+
+    <div class="card">
+      <h2>1. Personal Information</h2>
+
+      <label>Full Name <span class="required">*</span></label>
+      <input type="text" name="full_name" placeholder="E.g. Chukwuemeka Okafor" required>
+
+      <label>WhatsApp Phone Number <span class="required">*</span></label>
+      <div class="otp-row">
+        <input type="tel" name="phone" placeholder="080XXXXXXXX" required id="phone-input">
+        <button type="button" class="otp-btn" id="otp-btn" onclick="sendOTP()">Send OTP</button>
+      </div>
+
+      <label id="otp-label" style="display:none">Enter OTP sent to your WhatsApp</label>
+      <input type="text" name="otp" placeholder="Enter 6-digit OTP" style="display:none" id="otp-input" maxlength="6">
+      <p class="note" id="otp-note" style="display:none">OTP sent! Check your WhatsApp.</p>
+    </div>
+
+    <div class="card">
+      <h2>2. Services You Offer <span class="required">*</span></h2>
+      <p class="note">Select all that apply</p>
+      <div class="services-grid" id="services-grid">
+        <!-- filled by JS -->
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>3. Location</h2>
+
+      <label>Area / Neighbourhood <span class="required">*</span></label>
+      <input type="text" name="area" placeholder="E.g. Umuahia North, Mission Hill" required>
+
+      <label>City <span class="required">*</span></label>
+      <input type="text" name="city" placeholder="E.g. Umuahia" required>
+
+      <label>State <span class="required">*</span></label>
+      <select name="state" required>
+        <option value="">Select state</option>
+        <option value="Abia">Abia</option>
+        <option value="Anambra">Anambra</option>
+        <option value="Enugu">Enugu</option>
+        <option value="Imo">Imo</option>
+        <option value="Rivers">Rivers</option>
+        <option value="Lagos">Lagos</option>
+        <option value="Abuja">FCT Abuja</option>
+        <option value="Delta">Delta</option>
+        <option value="Cross River">Cross River</option>
+        <option value="Akwa Ibom">Akwa Ibom</option>
+      </select>
+
+      <label style="margin-top:14px">Share Your GPS Location</label>
+      <button type="button" class="location-btn" onclick="getLocation()">📍 Allow Location Access</button>
+      <p class="location-status" id="location-status">✅ Location captured</p>
+      <input type="hidden" name="latitude" id="lat-input">
+      <input type="hidden" name="longitude" id="lng-input">
+    </div>
+
+    <div class="card">
+      <h2>4. Identity Verification</h2>
+
+      <label>Passport Photograph <span class="required">*</span></label>
+      <div class="file-upload" id="photo-upload-box" onclick="document.getElementById('photo-input').click()">
+        <input type="file" id="photo-input" name="photo" accept="image/*" onchange="handleFileSelect('photo-input','photo-upload-box','photo-label')">
+        <div class="icon">📷</div>
+        <p id="photo-label">Tap to upload your passport photo</p>
+      </div>
+
+      <label style="margin-top:14px">Short Video Introduction <span class="required">*</span></label>
+      <p class="note">30–60 seconds. Say your name, what you do, and your area.</p>
+      <div class="file-upload" id="video-upload-box" onclick="document.getElementById('video-input').click()">
+        <input type="file" id="video-input" name="video" accept="video/*" onchange="handleFileSelect('video-input','video-upload-box','video-label')">
+        <div class="icon">🎥</div>
+        <p id="video-label">Tap to record or upload your intro video</p>
+      </div>
+
+      <label style="margin-top:14px">Voice Note</label>
+      <p class="note">Optional — 30 seconds introducing your service</p>
+      <button type="button" class="record-btn" id="record-btn" onclick="toggleRecording()">
+        <span id="record-icon">🎙️</span>
+        <span id="record-text">Tap to record voice note</span>
+      </button>
+
+      <label style="margin-top:14px">NIN (National Identity Number)</label>
+      <input type="text" name="nin" placeholder="Optional — earns you a Verified badge ✅" maxlength="11">
+      <p class="note">Providing your NIN gives you a Verified badge, which helps you get more jobs.</p>
+    </div>
+
+    <div class="card">
+      <h2>5. Agreement</h2>
+      <label style="display:flex; align-items:flex-start; gap:10px; font-weight:normal; cursor:pointer;">
+        <input type="checkbox" id="agree-check" style="width:auto; margin-top:2px;" required>
+        <span style="font-size:0.88rem; color:#555; line-height:1.5;">
+          I agree to the LocalConnect vendor terms. I understand that my profile, photo, and video will be used to verify my identity. I will provide honest and quality service to clients.
+        </span>
+      </label>
+
+      <p class="note" style="margin-top:12px;">
+        By registering, you consent to LocalConnect collecting your location, device information, and identity materials for verification and safety purposes.
+      </p>
+    </div>
+
+    <button type="submit" class="submit-btn" id="submit-btn">Submit Registration</button>
+
+  </form>
+</div>
+
+<script>
+  const SERVICES = [
+    // Home & Repairs
+    { cat: '🏠 Home & Repairs', items: [
+      { key: 'plumber', label: '🔧 Plumber' },
+      { key: 'electrician', label: '⚡ Electrician' },
+      { key: 'painter', label: '🖌️ Painter' },
+      { key: 'carpenter', label: '🪚 Carpenter' },
+      { key: 'welder', label: '🔩 Welder' },
+      { key: 'ac_technician', label: '❄️ AC Technician' },
+      { key: 'generator_repair', label: '🔋 Generator Repair' },
+      { key: 'tiler', label: '🪵 Tiler' },
+      { key: 'roof_repair', label: '🏚️ Roof Repair' },
+      { key: 'borehole', label: '💧 Borehole / Water' },
+      { key: 'interior_design', label: '🛋️ Interior Design' },
+      { key: 'fumigation', label: '🪲 Fumigation / Pest Control' },
+    ]},
+    // Cleaning & Domestic
+    { cat: '🧹 Cleaning & Domestic', items: [
+      { key: 'cleaner', label: '🧹 House / Office Cleaner' },
+      { key: 'laundry', label: '👕 Laundry / Dry Cleaning' },
+      { key: 'cook', label: '👨‍🍳 Home Cook' },
+      { key: 'nanny', label: '👶 Nanny / Babysitter' },
+      { key: 'gateman', label: '🏠 Gateman / Security' },
+      { key: 'gardener', label: '🌿 Gardener' },
+    ]},
+    // Fashion & Beauty
+    { cat: '💅 Fashion & Beauty', items: [
+      { key: 'tailor', label: '🧵 Tailor / Fashion Designer' },
+      { key: 'barber', label: '✂️ Barber' },
+      { key: 'hair_stylist', label: '💇 Hair Stylist / Braider' },
+      { key: 'makeup_artist', label: '💄 Makeup Artist' },
+      { key: 'nail_artist', label: '💅 Nail Artist' },
+      { key: 'shoe_repair', label: '👟 Shoe Repair' },
+    ]},
+    // Events & Creative
+    { cat: '🎊 Events & Creative', items: [
+      { key: 'catering', label: '🍽️ Caterer' },
+      { key: 'event_decoration', label: '🎊 Event Decorator' },
+      { key: 'photographer', label: '📸 Photographer' },
+      { key: 'videographer', label: '🎥 Videographer' },
+      { key: 'mc_dj', label: '🎙️ MC / DJ' },
+      { key: 'event_planner', label: '📋 Event Planner' },
+      { key: 'printing', label: '🖨️ Printing / Design' },
+    ]},
+    // Tech & Digital
+    { cat: '📱 Tech & Digital', items: [
+      { key: 'phone_repair', label: '📱 Phone / Laptop Repair' },
+      { key: 'cctv', label: '📷 CCTV Installation' },
+      { key: 'web_design', label: '💻 Web Design' },
+      { key: 'pos_agent', label: '💳 POS / Banking Agent' },
+      { key: 'graphics_design', label: '🎨 Graphics Design' },
+    ]},
+    // Education & Skills
+    { cat: '📚 Education & Skills', items: [
+      { key: 'lesson_teacher', label: '📚 Lesson Teacher / Tutor' },
+      { key: 'driving_instructor', label: '🚗 Driving Instructor' },
+      { key: 'music_teacher', label: '🎵 Music Teacher' },
+    ]},
+    // Logistics & Transport
+    { cat: '🚛 Logistics & Transport', items: [
+      { key: 'dispatch_rider', label: '🛵 Dispatch Rider' },
+      { key: 'truck_driver', label: '🚛 Truck / Van Driver' },
+      { key: 'keke_driver', label: '🛺 Keke / Tricycle' },
+      { key: 'loading', label: '📦 Loading / Moving Help' },
+    ]},
+    // Agriculture & Food
+    { cat: '🌾 Agriculture & Food', items: [
+      { key: 'farmer', label: '🌾 Farmer / Farm Labour' },
+      { key: 'fish_seller', label: '🐟 Fish / Meat Seller' },
+      { key: 'food_vendor', label: '🍱 Food Vendor / Canteen' },
+    ]},
+  ]
+
+  const grid = document.getElementById('services-grid')
+
+  SERVICES.forEach(category => {
+    // Category header
+    const header = document.createElement('div')
+    header.style.cssText = 'grid-column: 1/-1; font-size: 0.78rem; font-weight: 700; color: #4361ee; text-transform: uppercase; letter-spacing: 0.05em; margin-top: 12px; padding: 4px 0; border-bottom: 1px solid #eef1ff;'
+    header.textContent = category.cat
+    grid.appendChild(header)
+
+    category.items.forEach(s => {
+      const div = document.createElement('label')
+      div.className = 'service-item'
+      div.innerHTML = `<input type="checkbox" name="services" value="${s.key}"> ${s.label}`
+      grid.appendChild(div)
+    })
+  })
+
+  // "Other" option at the end
+  const otherHeader = document.createElement('div')
+  otherHeader.style.cssText = 'grid-column: 1/-1; font-size: 0.78rem; font-weight: 700; color: #4361ee; text-transform: uppercase; letter-spacing: 0.05em; margin-top: 12px; padding: 4px 0; border-bottom: 1px solid #eef1ff;'
+  otherHeader.textContent = '➕ Something Else?'
+  grid.appendChild(otherHeader)
+
+  const otherWrapper = document.createElement('div')
+  otherWrapper.style.cssText = 'grid-column: 1/-1; margin-top: 4px;'
+  otherWrapper.innerHTML = `
+    <label class="service-item" style="width:100%">
+      <input type="checkbox" id="other-check" onchange="toggleOtherInput()"> ➕ Other (please specify)
+    </label>
+    <input type="text" id="other-input" name="other_service" placeholder="e.g. Fashion Photography, Sign Writing, Soap Making..."
+           style="display:none; margin-top:8px;" maxlength="100">
+  `
+  grid.appendChild(otherWrapper)
+
+  function toggleOtherInput() {
+    const cb = document.getElementById('other-check')
+    const input = document.getElementById('other-input')
+    input.style.display = cb.checked ? 'block' : 'none'
+    if (cb.checked) input.focus()
+  }
+
+  let otpSent = false
+  let mediaRecorder = null
+  let audioChunks = []
+  let isRecording = false
+
+  async function sendOTP() {
+    const phone = document.getElementById('phone-input').value
+    if (!phone || phone.length < 10) { alert('Please enter a valid phone number'); return }
+
+    const btn = document.getElementById('otp-btn')
+    btn.disabled = true
+    btn.textContent = 'Sending...'
+
+    try {
+      await fetch('/api/auth/send-otp', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phone })
+      })
+      document.getElementById('otp-label').style.display = 'block'
+      document.getElementById('otp-input').style.display = 'block'
+      document.getElementById('otp-note').style.display = 'block'
+      btn.textContent = 'Resend OTP'
+      btn.disabled = false
+      otpSent = true
+    } catch {
+      btn.textContent = 'Send OTP'
+      btn.disabled = false
+      alert('Failed to send OTP. Please try again.')
+    }
+  }
+
+  function getLocation() {
+    if (!navigator.geolocation) { alert('Location not supported on this browser'); return }
+    navigator.geolocation.getCurrentPosition(
+      pos => {
+        document.getElementById('lat-input').value = pos.coords.latitude
+        document.getElementById('lng-input').value = pos.coords.longitude
+        document.getElementById('location-status').style.display = 'block'
+      },
+      () => alert('Could not get location. Please make sure location permission is enabled.')
+    )
+  }
+
+  function handleFileSelect(inputId, boxId, labelId) {
+    const file = document.getElementById(inputId).files[0]
+    if (file) {
+      document.getElementById(boxId).classList.add('has-file')
+      document.getElementById(labelId).textContent = '✅ ' + file.name
+    }
+  }
+
+  async function toggleRecording() {
+    if (!isRecording) {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+        mediaRecorder = new MediaRecorder(stream)
+        audioChunks = []
+        mediaRecorder.ondataavailable = e => audioChunks.push(e.data)
+        mediaRecorder.onstop = () => {
+          document.getElementById('record-icon').textContent = '✅'
+          document.getElementById('record-text').textContent = 'Voice note recorded'
+          document.getElementById('record-btn').classList.remove('recording')
+        }
+        mediaRecorder.start()
+        isRecording = true
+        document.getElementById('record-btn').classList.add('recording')
+        document.getElementById('record-icon').textContent = '⏹️'
+        document.getElementById('record-text').textContent = 'Recording... Tap to stop'
+      } catch { alert('Microphone access denied. Voice note is optional.') }
+    } else {
+      mediaRecorder.stop()
+      mediaRecorder.stream.getTracks().forEach(t => t.stop())
+      isRecording = false
+    }
+  }
+
+  // Collect device metadata silently
+  function getDeviceInfo() {
+    return {
+      userAgent: navigator.userAgent,
+      platform: navigator.platform,
+      language: navigator.language,
+      screenWidth: screen.width,
+      screenHeight: screen.height,
+      timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+      timestamp: new Date().toISOString()
+    }
+  }
+
+  document.getElementById('reg-form').addEventListener('submit', async (e) => {
+    e.preventDefault()
+    const btn = document.getElementById('submit-btn')
+    btn.disabled = true
+    btn.textContent = 'Submitting...'
+
+    const form = e.target
+    const services = [...form.querySelectorAll('input[name=services]:checked')].map(el => el.value)
+
+    if (services.length === 0) {
+      alert('Please select at least one service you offer.')
+      btn.disabled = false
+      btn.textContent = 'Submit Registration'
+      return
+    }
+
+    const formData = new FormData()
+    formData.append('full_name', form.full_name.value)
+    formData.append('phone', form.phone.value)
+    formData.append('area', form.area.value)
+    formData.append('city', form.city.value)
+    formData.append('state', form.state.value)
+    formData.append('nin', form.nin.value)
+    formData.append('latitude', document.getElementById('lat-input').value)
+    formData.append('longitude', document.getElementById('lng-input').value)
+    formData.append('device_info', JSON.stringify(getDeviceInfo()))
+    services.forEach(s => formData.append('services', s))
+
+    const photoFile = document.getElementById('photo-input').files[0]
+    const videoFile = document.getElementById('video-input').files[0]
+    if (photoFile) formData.append('photo', photoFile)
+    if (videoFile) formData.append('video', videoFile)
+
+    if (audioChunks.length > 0) {
+      const audioBlob = new Blob(audioChunks, { type: 'audio/webm' })
+      formData.append('voice_note', audioBlob, 'voice.webm')
+    }
+
+    try {
+      const res = await fetch('/api/vendors/register', {
+        method: 'POST',
+        body: formData
+      })
+
+      if (res.ok) {
+        document.getElementById('reg-form').style.display = 'none'
+        document.getElementById('success-screen').style.display = 'block'
+        window.scrollTo({ top: 0, behavior: 'smooth' })
+      } else {
+        const err = await res.json()
+        alert(err.error || 'Registration failed. Please try again.')
+        btn.disabled = false
+        btn.textContent = 'Submit Registration'
+      }
+    } catch {
+      alert('Network error. Please check your connection and try again.')
+      btn.disabled = false
+      btn.textContent = 'Submit Registration'
+    }
+  })
+</script>
+</body>
+</html>

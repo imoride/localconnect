@@ -1,0 +1,154 @@
+import axios from 'axios'
+import 'dotenv/config'
+
+const TERMII_URL = 'https://api.ng.termii.com/api/sms/send'
+
+export async function notifyVendor(vendor, request, dispatchLogId) {
+  const message = buildVendorMessage(vendor, request, dispatchLogId)
+  const phone = vendor.whatsapp_phone || vendor.phone
+
+  // Send both WhatsApp (via bot) and SMS in parallel
+  await Promise.allSettled([
+    sendWhatsAppToVendor(phone, message),
+    sendSMS(vendor.phone, message)
+  ])
+}
+
+function buildVendorMessage(vendor, request, dispatchLogId) {
+  return `Hi ${vendor.full_name.split(' ')[0]}! 👋
+
+Someone near you needs a *${formatService(request.service_type)}*.
+
+📍 Area: ${request.location_address}
+📝 Details: ${request.description || 'No extra details'}
+
+Are you available for this job?
+
+Reply *YES* or *NO* — you have *10 minutes* to respond.
+
+Reply: YES ${dispatchLogId}
+or: NO ${dispatchLogId}`
+}
+
+export async function notifyBuyerVendorAccepted(buyer, vendor, jobId) {
+  const message = `Great news! 🎉
+
+A vendor has accepted your request.
+
+*${vendor.full_name}*
+Service: ${formatService(vendor.services[0])}
+Rating: ${vendor.rating > 0 ? `⭐ ${vendor.rating}/5` : 'New vendor'}
+${vendor.nin_verified ? '✅ Identity Verified' : '📋 Registered'}
+
+To get their contact, pay the ₦${process.env.CONNECTION_FEE_NAIRA} connection fee:
+${buildPaymentLink(buyer, jobId)}
+
+After payment, their phone number will be sent to you immediately.`
+
+  await sendWhatsAppToVendor(buyer.phone, message)
+}
+
+export async function notifyBuyerNoVendors(buyer, serviceType, availableVendors) {
+  if (availableVendors.length === 0) {
+    const message = `Sorry, we couldn't find any available *${formatService(serviceType)}* vendors in your area right now.
+
+Please try again later or try a different service.
+
+Type *HELP* to see what services are available near you.`
+    return await sendWhatsAppToVendor(buyer.phone, message)
+  }
+
+  const vendorList = availableVendors
+    .slice(0, 5)
+    .map((v, i) => `${i + 1}. ${v.full_name} — ${v.distance_km.toFixed(1)}km away ${v.nin_verified ? '✅' : ''}`)
+    .join('\n')
+
+  const message = `No vendor responded in time. Here are *${formatService(serviceType)}* vendors in your area:
+
+${vendorList}
+
+Reply with the number to select one (e.g. reply *1* to pick the first vendor).`
+
+  await sendWhatsAppToVendor(buyer.phone, message)
+}
+
+export async function sendVendorContactToBuyer(buyer, vendor) {
+  const message = `✅ Payment confirmed!
+
+Here is your vendor's contact:
+
+*${vendor.full_name}*
+📞 ${vendor.phone}
+${vendor.whatsapp_phone ? `💬 WhatsApp: ${vendor.whatsapp_phone}` : ''}
+
+Please reach out to them directly to discuss the job details and agree on a price.
+
+Once the job is done, come back and rate your experience. This helps other people on the platform. 🙏`
+
+  await sendWhatsAppToVendor(buyer.phone, message)
+}
+
+async function sendWhatsAppToVendor(phone, message) {
+  // This calls the WhatsApp bot's internal send function
+  // The bot module exports a sendMessage function
+  const { sendMessage } = await import('../bot/whatsapp.js')
+  const formattedPhone = formatPhoneForWhatsApp(phone)
+  await sendMessage(formattedPhone, message)
+}
+
+async function sendSMS(phone, message) {
+  try {
+    await axios.post(TERMII_URL, {
+      to: formatPhoneForSMS(phone),
+      from: process.env.TERMII_SENDER_ID,
+      sms: message,
+      type: 'plain',
+      api_key: process.env.TERMII_API_KEY,
+      channel: 'generic'
+    })
+  } catch (err) {
+    console.error('SMS failed:', err.message)
+    // Don't throw — SMS is secondary to WhatsApp
+  }
+}
+
+function buildPaymentLink(buyer, jobId) {
+  return `${process.env.APP_URL}/pay?job=${jobId}&phone=${buyer.phone}`
+}
+
+function formatPhoneForWhatsApp(phone) {
+  const cleaned = phone.replace(/\D/g, '')
+  if (cleaned.startsWith('0')) return `234${cleaned.slice(1)}@s.whatsapp.net`
+  if (cleaned.startsWith('234')) return `${cleaned}@s.whatsapp.net`
+  return `${cleaned}@s.whatsapp.net`
+}
+
+function formatPhoneForSMS(phone) {
+  const cleaned = phone.replace(/\D/g, '')
+  if (cleaned.startsWith('0')) return `234${cleaned.slice(1)}`
+  return cleaned
+}
+
+function formatService(service) {
+  const map = {
+    plumber: 'Plumber',
+    electrician: 'Electrician',
+    cleaner: 'Cleaner',
+    painter: 'Painter',
+    ac_technician: 'AC Technician',
+    carpenter: 'Carpenter',
+    catering: 'Caterer',
+    tailor: 'Tailor',
+    dispatch_rider: 'Dispatch Rider',
+    lesson_teacher: 'Lesson Teacher',
+    phone_repair: 'Phone/Laptop Repair',
+    laundry: 'Laundry',
+    makeup_artist: 'Makeup Artist',
+    barber: 'Barber',
+    photographer: 'Photographer',
+    event_decoration: 'Event Decorator',
+    generator_repair: 'Generator Repair',
+    welder: 'Welder'
+  }
+  return map[service] || service
+}
