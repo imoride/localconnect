@@ -1,14 +1,13 @@
 import { supabase } from '../db/supabase.js'
+import { sendMessage } from './whatsapp.js'
 
-// Admin phone numbers — add yours here
-const ADMIN_PHONES = (process.env.ADMIN_PHONES || '').split(',').map(p => p.trim())
+const ADMIN_PHONES = (process.env.ADMIN_PHONES || '').split(',').map(p => p.trim().replace(/\D/g, ''))
 
 export function isAdmin(phone) {
-  const cleaned = phone.replace(/\D/g, '')
-  return ADMIN_PHONES.some(p => p.replace(/\D/g, '') === cleaned)
+  return ADMIN_PHONES.includes(phone.replace(/\D/g, ''))
 }
 
-export async function handleAdminCommand(phone, text, jid, sock) {
+export async function handleAdminCommand(phone, text) {
   const lower = text.toLowerCase().trim()
 
   if (lower === 'admin stats') {
@@ -19,38 +18,36 @@ export async function handleAdminCommand(phone, text, jid, sock) {
       supabase.from('jobs').select('id', { count: 'exact' }).eq('status', 'completed')
     ])
 
-    await sock.sendMessage(jid, {
-      text: `📊 *LocalConnect Stats*\n\n` +
-        `✅ Active Vendors: ${vendors.count}\n` +
-        `👥 Buyers: ${buyers.count}\n` +
-        `📋 Total Requests: ${requests.count}\n` +
-        `🎉 Completed Jobs: ${jobs.count}`
-    })
+    await sendMessage(phone,
+      `*LocalConnect Stats*\n\n` +
+      `Active Vendors: ${vendors.count}\n` +
+      `Buyers: ${buyers.count}\n` +
+      `Total Requests: ${requests.count}\n` +
+      `Completed Jobs: ${jobs.count}`)
     return true
   }
 
   if (lower === 'admin pending') {
     const { data } = await supabase
       .from('vendors')
-      .select('id, full_name, phone, services, area, city, created_at')
+      .select('id, full_name, phone, services, city, created_at')
       .eq('is_active', false)
       .order('created_at', { ascending: false })
       .limit(10)
 
     if (!data?.length) {
-      await sock.sendMessage(jid, { text: `✅ No pending vendors to review.` })
+      await sendMessage(phone, `No pending vendors to review.`)
       return true
     }
 
     const list = data.map((v, i) =>
-      `${i + 1}. *${v.full_name}* — ${v.services.join(', ')} — ${v.city}\n   📞 ${v.phone}\n   ID: \`${v.id}\``
+      `${i + 1}. *${v.full_name}* — ${(v.services || []).join(', ')} — ${v.city}\n   Phone: ${v.phone}\n   ID: ${v.id}`
     ).join('\n\n')
 
-    await sock.sendMessage(jid, {
-      text: `📋 *Pending Vendor Reviews* (${data.length})\n\n${list}\n\n` +
-        `To activate: reply *ACTIVATE <vendorId>*\n` +
-        `To reject: reply *REJECT <vendorId>*`
-    })
+    await sendMessage(phone,
+      `*Pending Vendor Reviews* (${data.length})\n\n${list}\n\n` +
+      `To activate: reply *ACTIVATE <vendorId>*\n` +
+      `To reject: reply *REJECT <vendorId>*`)
     return true
   }
 
@@ -66,19 +63,14 @@ export async function handleAdminCommand(phone, text, jid, sock) {
       .single()
 
     if (!vendor) {
-      await sock.sendMessage(jid, { text: `❌ Vendor not found with ID: ${vendorId}` })
+      await sendMessage(phone, `Vendor not found with ID: ${vendorId}`)
       return true
     }
 
-    await sock.sendMessage(jid, {
-      text: `✅ *${vendor.full_name}* has been activated and can now receive jobs.`
-    })
+    await sendMessage(phone, `${vendor.full_name} has been activated and can now receive jobs.`)
 
-    // Notify the vendor
-    const vendorJid = formatJid(vendor.phone)
-    await sock.sendMessage(vendorJid, {
-      text: `🎉 Congratulations *${vendor.full_name}*!\n\nYour LocalConnect vendor profile has been *approved and activated*.\n\nYou will now start receiving job notifications when clients near you need your services.\n\nMake sure your WhatsApp notifications are on! 🔔\n\nWelcome to LocalConnect! 🔗`
-    })
+    await sendMessage(vendor.phone,
+      `Congratulations *${vendor.full_name}*!\n\nYour LocalConnect vendor profile has been *approved and activated*.\n\nYou will now start receiving job notifications when clients near you need your services.\n\nMake sure your WhatsApp notifications are on!\n\nWelcome to LocalConnect!`)
     return true
   }
 
@@ -93,35 +85,24 @@ export async function handleAdminCommand(phone, text, jid, sock) {
       .single()
 
     if (!vendor) {
-      await sock.sendMessage(jid, { text: `❌ Vendor not found with ID: ${vendorId}` })
+      await sendMessage(phone, `Vendor not found with ID: ${vendorId}`)
       return true
     }
 
     await supabase.from('vendors').delete().eq('id', vendorId)
+    await sendMessage(phone, `${vendor.full_name} has been rejected and removed.`)
 
-    await sock.sendMessage(jid, {
-      text: `❌ *${vendor.full_name}* has been rejected and removed.`
-    })
-
-    const vendorJid = formatJid(vendor.phone)
-    await sock.sendMessage(vendorJid, {
-      text: `Hi ${vendor.full_name.split(' ')[0]},\n\nUnfortunately your LocalConnect vendor application was not approved at this time.\n\nThis may be due to incomplete information or unclear photos/video.\n\nYou can re-apply with better photos and a clearer video introduction:\n👉 https://localconnect.ng/register`
-    })
+    await sendMessage(vendor.phone,
+      `Hi ${vendor.full_name.split(' ')[0]},\n\nUnfortunately your LocalConnect vendor application was not approved at this time.\n\nThis may be due to incomplete information or unclear photos/video.\n\nYou can re-apply with better photos and a clearer video introduction:\n${process.env.APP_URL?.replace('api', 'registration') || 'https://localconnect-registration.onrender.com'}`)
     return true
   }
 
   if (lower.startsWith('block ')) {
-    const phone = text.split(' ')[1]?.trim()
-    await supabase.from('buyers').update({ is_blocked: true }).eq('phone', phone)
-    await sock.sendMessage(jid, { text: `🚫 Buyer ${phone} has been blocked.` })
+    const blockPhone = text.split(' ')[1]?.trim()
+    await supabase.from('buyers').update({ is_blocked: true }).eq('phone', blockPhone)
+    await sendMessage(phone, `Buyer ${blockPhone} has been blocked.`)
     return true
   }
 
   return false
-}
-
-function formatJid(phone) {
-  const cleaned = phone.replace(/\D/g, '')
-  if (cleaned.startsWith('0')) return `234${cleaned.slice(1)}@s.whatsapp.net`
-  return `${cleaned}@s.whatsapp.net`
 }

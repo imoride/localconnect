@@ -14,6 +14,12 @@ services:
         value: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF2dGxzam9zemhxa3Bmbml2dnh1Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODIwNDk0MzIsImV4cCI6MjA5NzYyNTQzMn0.aj-wzhTKacgdnUks8dGsTKVH-7daWVEueRjzxxdswAs
       - key: SUPABASE_SERVICE_KEY
         sync: false
+      - key: WHATSAPP_TOKEN
+        sync: false
+      - key: WHATSAPP_PHONE_ID
+        sync: false
+      - key: WHATSAPP_VERIFY_TOKEN
+        value: localconnect2024
       - key: TERMII_API_KEY
         sync: false
       - key: TERMII_SENDER_ID
@@ -25,7 +31,7 @@ services:
       - key: CONNECTION_FEE_NAIRA
         value: "500"
       - key: APP_URL
-        sync: false
+        value: https://localconnect-api.onrender.com
       - key: ADMIN_PHONES
         sync: false
       - key: PORT

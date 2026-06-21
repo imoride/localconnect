@@ -89,11 +89,8 @@ Once the job is done, come back and rate your experience. This helps other peopl
 }
 
 async function sendWhatsAppToVendor(phone, message) {
-  // This calls the WhatsApp bot's internal send function
-  // The bot module exports a sendMessage function
   const { sendMessage } = await import('../bot/whatsapp.js')
-  const formattedPhone = formatPhoneForWhatsApp(phone)
-  await sendMessage(formattedPhone, message)
+  await sendMessage(phone, message)
 }
 
 async function sendSMS(phone, message) {
