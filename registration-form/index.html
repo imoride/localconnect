@@ -183,6 +183,10 @@
 </div>
 
 <script>
+  // Backend API base — the form is hosted on a different domain than the API,
+  // so calls must go to the full backend URL, not relative paths.
+  const API_BASE = 'https://localconnect-779p.onrender.com'
+
   const SERVICES = [
     // Home & Repairs
     { cat: '🏠 Home & Repairs', items: [
@@ -311,7 +315,7 @@
     btn.textContent = 'Sending...'
 
     try {
-      await fetch('/api/auth/send-otp', {
+      await fetch(`${API_BASE}/api/auth/send-otp`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ phone })
@@ -426,7 +430,7 @@
     }
 
     try {
-      const res = await fetch('/api/vendors/register', {
+      const res = await fetch(`${API_BASE}/api/vendors/register`, {
         method: 'POST',
         body: formData
       })
