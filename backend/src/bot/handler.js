@@ -1,6 +1,8 @@
 import { supabase } from '../db/supabase.js'
 import { findAndDispatch, vendorResponds, getAvailableVendorsForBuyer } from '../services/matching.js'
 import { notifyBuyerVendorAccepted, notifyBuyerNoVendors } from '../services/notification.js'
+import { handleRating } from './rating.js'
+import { isAdmin, handleAdminCommand } from './admin.js'
 
 // Per-phone session state
 const sessions = new Map()
@@ -166,6 +168,18 @@ export async function handleIncomingMessage(jid, msg, sock) {
   const lower = text.trim().toLowerCase()
   const session = sessions.get(phone) || { step: 'idle' }
 
+  // ── Admin commands
+  if (isAdmin(phone)) {
+    const handled = await handleAdminCommand(phone, text.trim(), jid, sock)
+    if (handled) return
+  }
+
+  // ── Rating button response (rate_5_<jobId>)
+  if (text.trim().match(/^rate_\d_[a-f0-9-]{36}$/)) {
+    await handleRating(phone, text.trim(), sock)
+    return
+  }
+
   // ── Vendor YES/NO response (format: YES <logId> or NO <logId>)
   const vendorMatch = text.trim().match(/^(yes|no)\s+([a-f0-9-]{36})$/i)
   if (vendorMatch) {
@@ -182,6 +196,9 @@ export async function handleIncomingMessage(jid, msg, sock) {
   switch (session.step) {
     case 'idle':
       await handleIdle(phone, lower, jid, sock, session)
+      break
+    case 'awaiting_custom_service':
+      await handleCustomService(phone, text.trim(), jid, sock, session)
       break
     case 'selecting_category':
       await handleCategorySelect(phone, text.trim(), jid, sock, session)
@@ -202,6 +219,21 @@ export async function handleIncomingMessage(jid, msg, sock) {
       sessions.set(phone, { step: 'idle' })
       await handleIdle(phone, lower, jid, sock, { step: 'idle' })
   }
+}
+
+// ─── CUSTOM SERVICE ───────────────────────────────────────────────────────────
+async function handleCustomService(phone, text, jid, sock, session) {
+  if (!text || text.length < 3) {
+    await sock.sendMessage(jid, { text: `Please type what service you need (at least 3 characters).` })
+    return
+  }
+  const serviceType = 'other'
+  const serviceLabel = text
+
+  sessions.set(phone, { step: 'awaiting_location', data: { serviceType, serviceLabel } })
+  await sock.sendMessage(jid, {
+    text: `Got it — you need: *${serviceLabel}* 👍\n\n📍 Please share your location so we can find the nearest vendor.\n\nTap 📎 → *Location* → share your pin, or type your area.`
+  })
 }
 
 // ─── IDLE / WELCOME ────────────────────────────────────────────────────────────
