@@ -71,6 +71,33 @@
     .live-label{font-size:.72rem;font-weight:700;color:var(--green)}
     .refresh-btn{padding:7px 14px;background:var(--card2);border:1px solid var(--border);border-radius:8px;color:var(--text);font-size:.8rem;cursor:pointer;font-family:'Inter',sans-serif;transition:all .15s}
     .refresh-btn:hover{border-color:var(--accent);color:var(--accent)}
+
+    /* NOTIFICATION BELL */
+    .bell-wrap{position:relative}
+    .bell-btn{position:relative;width:38px;height:38px;border-radius:10px;background:var(--card2);border:1px solid var(--border);color:var(--text);font-size:1.1rem;cursor:pointer;display:flex;align-items:center;justify-content:center;transition:all .15s}
+    .bell-btn:hover{border-color:var(--accent);color:var(--accent)}
+    .bell-btn.ring{animation:bellRing .7s ease}
+    @keyframes bellRing{0%,100%{transform:rotate(0)}20%{transform:rotate(14deg)}40%{transform:rotate(-12deg)}60%{transform:rotate(8deg)}80%{transform:rotate(-5deg)}}
+    .bell-count{position:absolute;top:-5px;right:-5px;background:var(--red);color:white;font-size:.62rem;font-weight:800;min-width:17px;height:17px;border-radius:20px;display:flex;align-items:center;justify-content:center;padding:0 4px;border:2px solid var(--bg)}
+    .bell-count.hidden{display:none}
+    .notif-panel{position:absolute;top:48px;right:0;width:340px;max-height:440px;background:var(--card);border:1px solid var(--border);border-radius:14px;box-shadow:0 16px 48px rgba(0,0,0,.5);z-index:120;overflow:hidden;display:none;flex-direction:column}
+    .notif-panel.open{display:flex;animation:slideUp .2s ease}
+    .notif-head{display:flex;align-items:center;justify-content:space-between;padding:14px 16px;border-bottom:1px solid var(--border)}
+    .notif-head h3{font-size:.9rem;font-weight:700}
+    .notif-clear{background:none;border:none;color:var(--accent);font-size:.75rem;font-weight:600;cursor:pointer;font-family:'Inter',sans-serif}
+    .notif-clear:hover{text-decoration:underline}
+    .notif-list{overflow-y:auto;flex:1}
+    .notif-item{display:flex;gap:11px;padding:12px 16px;border-bottom:1px solid var(--border);transition:background .15s}
+    .notif-item:last-child{border-bottom:none}
+    .notif-item.unread{background:rgba(67,97,238,.07)}
+    .notif-item:hover{background:rgba(255,255,255,.03)}
+    .notif-ico{width:34px;height:34px;border-radius:9px;display:flex;align-items:center;justify-content:center;font-size:1rem;flex-shrink:0;background:var(--card2)}
+    .notif-body{flex:1}
+    .notif-body .txt{font-size:.82rem;font-weight:600}
+    .notif-body .when{font-size:.7rem;color:var(--muted);margin-top:2px;font-family:'JetBrains Mono',monospace}
+    .notif-empty{padding:40px 20px;text-align:center;color:var(--muted);font-size:.82rem}
+    .notif-empty .icon{font-size:2rem;margin-bottom:8px}
+    .notif-dot{width:7px;height:7px;border-radius:50%;background:var(--accent);align-self:center;flex-shrink:0}
     .content{padding:28px 32px}
 
     /* STAT CARDS */
@@ -265,6 +292,20 @@
         <div class="live-pill">
           <div class="live-dot pulse" id="live-dot"></div>
           <span class="live-label" id="live-label">Connecting...</span>
+        </div>
+        <div class="bell-wrap">
+          <button class="bell-btn" id="bell-btn" onclick="toggleNotifs(event)">
+            🔔<span class="bell-count hidden" id="bell-count">0</span>
+          </button>
+          <div class="notif-panel" id="notif-panel">
+            <div class="notif-head">
+              <h3>Notifications</h3>
+              <button class="notif-clear" onclick="markAllRead()">Mark all read</button>
+            </div>
+            <div class="notif-list" id="notif-list">
+              <div class="notif-empty"><div class="icon">🔔</div>No notifications yet</div>
+            </div>
+          </div>
         </div>
         <button class="refresh-btn" onclick="loadCurrentPage()">↻ Refresh</button>
       </div>
@@ -566,7 +607,85 @@ function flashLive(msg) {
     c.classList.add('flash-card')
     setTimeout(() => c.classList.remove('flash-card'), 800)
   })
+
+  // Add to the notification bell
+  addNotification(msg)
 }
+
+// ── NOTIFICATIONS ─────────────────────────────────────────────────────────────
+let notifications = []
+try { notifications = JSON.parse(localStorage.getItem('lc_notifs') || '[]') } catch { notifications = [] }
+
+function notifIcon(msg) {
+  const m = msg.toLowerCase()
+  if (m.includes('payment')) return '💳'
+  if (m.includes('vendor'))  return '👷'
+  if (m.includes('request')) return '📋'
+  if (m.includes('job'))     return '✅'
+  return '🔔'
+}
+
+function addNotification(msg) {
+  notifications.unshift({ id: Date.now() + Math.random(), text: msg, ts: Date.now(), read: false })
+  notifications = notifications.slice(0, 50) // cap
+  persistNotifs()
+  renderNotifs()
+  // ring the bell
+  const btn = document.getElementById('bell-btn')
+  btn.classList.add('ring')
+  setTimeout(() => btn.classList.remove('ring'), 700)
+}
+
+function persistNotifs() {
+  try { localStorage.setItem('lc_notifs', JSON.stringify(notifications)) } catch {}
+}
+
+function renderNotifs() {
+  const unread = notifications.filter(n => !n.read).length
+  const badge = document.getElementById('bell-count')
+  badge.textContent = unread > 9 ? '9+' : unread
+  badge.classList.toggle('hidden', unread === 0)
+
+  const list = document.getElementById('notif-list')
+  if (!notifications.length) {
+    list.innerHTML = `<div class="notif-empty"><div class="icon">🔔</div>No notifications yet</div>`
+    return
+  }
+  list.innerHTML = notifications.map(n => `
+    <div class="notif-item ${n.read ? '' : 'unread'}">
+      <div class="notif-ico">${notifIcon(n.text)}</div>
+      <div class="notif-body">
+        <div class="txt">${n.text}</div>
+        <div class="when">${timeAgo(n.ts)}</div>
+      </div>
+      ${n.read ? '' : '<div class="notif-dot"></div>'}
+    </div>`).join('')
+}
+
+function toggleNotifs(e) {
+  e.stopPropagation()
+  const panel = document.getElementById('notif-panel')
+  const opening = !panel.classList.contains('open')
+  panel.classList.toggle('open', opening)
+  if (opening) {
+    // mark all read on open
+    notifications.forEach(n => n.read = true)
+    persistNotifs()
+    renderNotifs()
+  }
+}
+
+function markAllRead() {
+  notifications.forEach(n => n.read = true)
+  persistNotifs()
+  renderNotifs()
+}
+
+// close panel when clicking outside
+document.addEventListener('click', e => {
+  const wrap = document.querySelector('.bell-wrap')
+  if (wrap && !wrap.contains(e.target)) document.getElementById('notif-panel').classList.remove('open')
+})
 
 // ── NAVIGATION ────────────────────────────────────────────────────────────────
 function showPage(name, btn) {
@@ -1024,6 +1143,7 @@ document.getElementById('vendor-modal').addEventListener('click', e => {
 document.addEventListener('keydown', e => { if (e.key === 'Escape') closeModal() })
 
 // ── INIT ──────────────────────────────────────────────────────────────────────
+renderNotifs()
 checkSession()
 </script>
 </body>

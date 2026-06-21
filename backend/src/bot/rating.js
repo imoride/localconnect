@@ -35,8 +35,9 @@ export async function handleRating(phone, buttonId) {
     .eq('vendor_id', job.vendor_id)
     .not('buyer_rating', 'is', null)
 
+  let avg = null
   if (allRatings?.length) {
-    const avg = allRatings.reduce((s, r) => s + r.buyer_rating, 0) / allRatings.length
+    avg = allRatings.reduce((s, r) => s + r.buyer_rating, 0) / allRatings.length
     await supabase
       .from('vendors')
       .update({ rating: Math.round(avg * 100) / 100, total_reviews: allRatings.length })
@@ -53,12 +54,13 @@ export async function handleRating(phone, buttonId) {
 
   await sendMessage(phone, messages[rating] || messages[3])
 
-  if (rating <= 2) {
+  // Only auto-suspend an established vendor (3+ reviews) whose average is poor —
+  // never punish a new vendor for a single bad rating.
+  if (avg !== null && avg < 2.5 && (allRatings?.length || 0) >= 3) {
     await supabase
       .from('vendors')
       .update({ is_active: false })
       .eq('id', job.vendor_id)
-      .lt('rating', 2.5)
   }
 
   return true

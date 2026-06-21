@@ -94,18 +94,47 @@ export async function vendorResponds(dispatchLogId, vendorId, response) {
     .single()
 
   if (!log) throw new Error('Dispatch log not found')
-  if (log.response) throw new Error('Already responded')
+  if (log.response && log.response !== 'timeout') throw new Error('Already responded')
+
+  const accepted = response === 'yes' || response === 'accepted'
 
   await supabase
     .from('dispatch_log')
-    .update({ response, responded_at: new Date().toISOString() })
+    .update({ response: accepted ? 'accepted' : 'declined', responded_at: new Date().toISOString() })
     .eq('id', dispatchLogId)
 
-  if (response === 'accepted') {
+  if (accepted) {
+    // Guard: don't let two vendors both win the same request
+    const { data: req } = await supabase
+      .from('service_requests')
+      .select('id, status, buyer_id, matched_vendor_id')
+      .eq('id', log.request_id)
+      .single()
+
+    if (req?.matched_vendor_id && req.matched_vendor_id !== vendorId) {
+      throw new Error('Already responded') // another vendor already took it
+    }
+
     await supabase
       .from('service_requests')
       .update({ status: 'matched', matched_vendor_id: vendorId })
       .eq('id', log.request_id)
+
+    // Create the job record (idempotent — one job per request)
+    const { data: existingJob } = await supabase
+      .from('jobs')
+      .select('id')
+      .eq('request_id', log.request_id)
+      .maybeSingle()
+
+    if (!existingJob) {
+      await supabase.from('jobs').insert({
+        request_id: log.request_id,
+        vendor_id: vendorId,
+        buyer_id: log.service_requests?.buyer_id,
+        status: 'confirmed'
+      })
+    }
   }
 
   return log

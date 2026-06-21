@@ -1,5 +1,17 @@
 import { supabase } from '../db/supabase.js'
 
+// Guard for admin-only endpoints. Requires an x-admin-key header matching
+// ADMIN_API_KEY. Fails closed if the key is not configured.
+function requireAdmin(req, reply, done) {
+  const provided = req.headers['x-admin-key']
+  const expected = process.env.ADMIN_API_KEY
+  if (!expected || provided !== expected) {
+    reply.code(401).send({ error: 'Unauthorized' })
+    return
+  }
+  done()
+}
+
 export default async function vendorRoutes(fastify) {
   // Register a new vendor (called from the registration web form)
   fastify.post('/register', async (req, reply) => {
@@ -94,7 +106,7 @@ export default async function vendorRoutes(fastify) {
   })
 
   // Admin: list all pending (unactivated) vendors for review
-  fastify.get('/admin/pending', async (req, reply) => {
+  fastify.get('/admin/pending', { preHandler: requireAdmin }, async (req, reply) => {
     const { data } = await supabase
       .from('vendors')
       .select('*')
@@ -105,7 +117,7 @@ export default async function vendorRoutes(fastify) {
   })
 
   // Admin: activate a vendor after review
-  fastify.post('/admin/:id/activate', async (req, reply) => {
+  fastify.post('/admin/:id/activate', { preHandler: requireAdmin }, async (req, reply) => {
     await supabase
       .from('vendors')
       .update({ is_active: true })

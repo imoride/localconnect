@@ -9,7 +9,32 @@ import authRoutes from './routes/auth.js'
 
 const app = Fastify({ logger: true })
 
-await app.register(cors, { origin: true })
+// Capture the raw JSON body (needed for Paystack webhook signature verification)
+// while still exposing the parsed object on req.body as usual.
+app.addContentTypeParser('application/json', { parseAs: 'buffer' }, (req, body, done) => {
+  req.rawBody = body
+  if (!body || body.length === 0) return done(null, {})
+  try {
+    done(null, JSON.parse(body.toString('utf8')))
+  } catch (err) {
+    err.statusCode = 400
+    done(err, undefined)
+  }
+})
+
+// Allowed browser origins (the static front-ends). Webhooks are server-to-server
+// and unaffected by CORS.
+const ALLOWED_ORIGINS = (process.env.ALLOWED_ORIGINS ||
+  'https://localconnect-registration.onrender.com,https://localconnect-admin.onrender.com')
+  .split(',').map(o => o.trim()).filter(Boolean)
+
+await app.register(cors, {
+  origin: (origin, cb) => {
+    // allow same-origin / curl / mobile (no origin header) and whitelisted sites
+    if (!origin || ALLOWED_ORIGINS.includes(origin)) return cb(null, true)
+    cb(null, false)
+  }
+})
 await app.register(multipart, { limits: { fileSize: 50 * 1024 * 1024 } })
 
 app.register(vendorRoutes,  { prefix: '/api/vendors' })

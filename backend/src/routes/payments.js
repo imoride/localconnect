@@ -1,8 +1,53 @@
 import axios from 'axios'
+import crypto from 'crypto'
 import { supabase } from '../db/supabase.js'
 import { sendVendorContactToBuyer } from '../services/notification.js'
 
 const PAYSTACK_BASE = 'https://api.paystack.co'
+
+// Verify a Paystack reference against their API and fulfill the order exactly once.
+async function fulfillPayment(reference, fastify) {
+  const { data: paystackRes } = await axios.get(
+    `${PAYSTACK_BASE}/transaction/verify/${reference}`,
+    { headers: { Authorization: `Bearer ${process.env.PAYSTACK_SECRET_KEY}` } }
+  )
+
+  const txn = paystackRes.data
+  if (txn.status !== 'success') return { ok: false, reason: 'not_successful' }
+
+  // Idempotency — if we've already marked this paid, stop here
+  const { data: existing } = await supabase
+    .from('payments')
+    .select('paystack_status')
+    .eq('paystack_reference', reference)
+    .maybeSingle()
+
+  if (existing?.paystack_status === 'success') return { ok: true, already: true }
+
+  const { request_id } = txn.metadata || {}
+
+  await supabase
+    .from('payments')
+    .update({ paystack_status: 'success', paid_at: new Date().toISOString() })
+    .eq('paystack_reference', reference)
+
+  await supabase
+    .from('service_requests')
+    .update({ connection_fee_paid: true, status: 'accepted' })
+    .eq('id', request_id)
+
+  const { data: request } = await supabase
+    .from('service_requests')
+    .select('*, buyers(*), vendors:matched_vendor_id(*)')
+    .eq('id', request_id)
+    .single()
+
+  if (request?.vendors && request?.buyers) {
+    await sendVendorContactToBuyer(request.buyers, request.vendors)
+  }
+
+  return { ok: true }
+}
 
 export default async function paymentRoutes(fastify) {
   // Initialize payment — buyer clicks pay to unlock vendor contact
@@ -59,49 +104,14 @@ export default async function paymentRoutes(fastify) {
     }
   })
 
-  // Paystack webhook / callback — called after successful payment
+  // Browser callback after payment — verifies, fulfills, then redirects the buyer
   fastify.get('/verify', async (req, reply) => {
     const { reference } = req.query
     if (!reference) return reply.code(400).send({ error: 'No reference' })
 
     try {
-      const { data: paystackRes } = await axios.get(
-        `${PAYSTACK_BASE}/transaction/verify/${reference}`,
-        { headers: { Authorization: `Bearer ${process.env.PAYSTACK_SECRET_KEY}` } }
-      )
-
-      const txn = paystackRes.data
-
-      if (txn.status !== 'success') {
-        return reply.code(400).send({ error: 'Payment not successful' })
-      }
-
-      const { request_id, buyer_phone } = txn.metadata
-
-      // Update payment record
-      await supabase
-        .from('payments')
-        .update({ paystack_status: 'success', paid_at: new Date().toISOString() })
-        .eq('paystack_reference', reference)
-
-      // Mark request as paid
-      await supabase
-        .from('service_requests')
-        .update({ connection_fee_paid: true, status: 'accepted' })
-        .eq('id', request_id)
-
-      // Get the matched vendor and send contact to buyer via WhatsApp
-      const { data: request } = await supabase
-        .from('service_requests')
-        .select('*, buyers(*), vendors:matched_vendor_id(*)')
-        .eq('id', request_id)
-        .single()
-
-      if (request?.vendors) {
-        await sendVendorContactToBuyer(request.buyers, request.vendors)
-      }
-
-      // Redirect to success page
+      const result = await fulfillPayment(reference, fastify)
+      if (!result.ok) return reply.redirect(`${process.env.APP_URL}/error`)
       return reply.redirect(`${process.env.APP_URL}/success?ref=${reference}`)
     } catch (err) {
       fastify.log.error(err)
@@ -109,15 +119,33 @@ export default async function paymentRoutes(fastify) {
     }
   })
 
-  // Paystack webhook (POST) for server-side confirmation
+  // Paystack server-to-server webhook — the authoritative confirmation.
+  // Verified with an HMAC-SHA512 signature over the raw request body.
   fastify.post('/webhook', async (req, reply) => {
-    const event = req.body
+    const signature = req.headers['x-paystack-signature']
+    const secret = process.env.PAYSTACK_SECRET_KEY
 
-    if (event.event === 'charge.success') {
-      const { reference } = event.data
-      // Re-use verify logic
-      req.query = { reference }
-      // Handle silently — buyer already gets WhatsApp message
+    if (!signature || !secret || !req.rawBody) {
+      return reply.code(401).send({ error: 'Unsigned request' })
+    }
+
+    const expected = crypto.createHmac('sha512', secret).update(req.rawBody).digest('hex')
+    // constant-time compare
+    const sigBuf = Buffer.from(signature)
+    const expBuf = Buffer.from(expected)
+    if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {
+      fastify.log.warn('Paystack webhook signature mismatch')
+      return reply.code(401).send({ error: 'Invalid signature' })
+    }
+
+    const event = req.body
+    if (event?.event === 'charge.success') {
+      try {
+        await fulfillPayment(event.data.reference, fastify)
+      } catch (err) {
+        fastify.log.error(err)
+        // Still 200 so Paystack does not hammer retries; we logged it
+      }
     }
 
     return reply.code(200).send({ received: true })
