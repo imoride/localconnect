@@ -1,0 +1,853 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>LocalConnect Admin</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <style>
+    *{box-sizing:border-box;margin:0;padding:0}
+    :root{
+      --bg:#07070f;
+      --sidebar:#0e0e1a;
+      --card:#13131f;
+      --card2:#1a1a2e;
+      --border:#1e1e30;
+      --accent:#4361ee;
+      --accent2:#7c3aed;
+      --green:#10b981;
+      --yellow:#f59e0b;
+      --red:#ef4444;
+      --text:#e8e8f0;
+      --muted:#6b7280;
+      --muted2:#374151;
+    }
+    body{font-family:'Inter',sans-serif;background:var(--bg);color:var(--text);min-height:100vh;overflow-x:hidden}
+
+    /* ── LOGIN ── */
+    #login-screen{display:flex;align-items:center;justify-content:center;min-height:100vh;background:var(--bg)}
+    .login-box{background:var(--card);border:1px solid var(--border);border-radius:20px;padding:48px 40px;width:100%;max-width:420px;text-align:center}
+    .login-logo{font-size:2rem;font-weight:800;letter-spacing:-1px;margin-bottom:8px}
+    .login-logo span{color:var(--accent)}
+    .login-sub{color:var(--muted);font-size:.9rem;margin-bottom:32px}
+    .login-box input{width:100%;padding:14px 16px;background:var(--card2);border:1.5px solid var(--border);border-radius:10px;color:var(--text);font-size:.95rem;font-family:'Inter',sans-serif;outline:none;margin-bottom:12px;transition:border .2s}
+    .login-box input:focus{border-color:var(--accent)}
+    .login-btn{width:100%;padding:14px;background:var(--accent);color:white;border:none;border-radius:10px;font-size:.95rem;font-weight:600;font-family:'Inter',sans-serif;cursor:pointer;transition:opacity .2s;margin-top:4px}
+    .login-btn:hover{opacity:.9}
+    .login-err{color:var(--red);font-size:.82rem;margin-top:8px;display:none}
+
+    /* ── LAYOUT ── */
+    #app{display:none;min-height:100vh}
+    .layout{display:flex;min-height:100vh}
+
+    /* ── SIDEBAR ── */
+    .sidebar{width:240px;background:var(--sidebar);border-right:1px solid var(--border);display:flex;flex-direction:column;position:fixed;top:0;left:0;height:100vh;z-index:100;transition:transform .3s}
+    .sidebar-logo{padding:24px 20px 20px;border-bottom:1px solid var(--border)}
+    .sidebar-logo h1{font-size:1.2rem;font-weight:800;letter-spacing:-.5px}
+    .sidebar-logo h1 span{color:var(--accent)}
+    .sidebar-logo p{font-size:.72rem;color:var(--muted);margin-top:2px}
+    .sidebar-nav{flex:1;padding:16px 12px;overflow-y:auto}
+    .nav-section{font-size:.65rem;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.1em;padding:8px 8px 4px}
+    .nav-item{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:10px;cursor:pointer;font-size:.88rem;font-weight:500;color:var(--muted);transition:all .15s;margin-bottom:2px;border:none;background:none;width:100%;text-align:left}
+    .nav-item:hover{background:var(--card2);color:var(--text)}
+    .nav-item.active{background:linear-gradient(135deg,rgba(67,97,238,.2),rgba(124,58,237,.1));color:var(--accent);border:1px solid rgba(67,97,238,.2)}
+    .nav-item .icon{font-size:1.1rem;width:20px;text-align:center}
+    .nav-badge{margin-left:auto;background:var(--red);color:white;font-size:.65rem;font-weight:700;padding:2px 7px;border-radius:20px;min-width:20px;text-align:center}
+    .sidebar-bottom{padding:16px 12px;border-top:1px solid var(--border)}
+    .user-pill{display:flex;align-items:center;gap:10px;padding:10px 12px;background:var(--card2);border-radius:10px}
+    .user-avatar{width:32px;height:32px;background:linear-gradient(135deg,var(--accent),var(--accent2));border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:.8rem;font-weight:700;color:white;flex-shrink:0}
+    .user-info .name{font-size:.82rem;font-weight:600}
+    .user-info .role{font-size:.7rem;color:var(--muted)}
+    .logout-btn{margin-top:8px;width:100%;padding:8px;background:none;border:1px solid var(--border);border-radius:8px;color:var(--muted);font-size:.8rem;cursor:pointer;font-family:'Inter',sans-serif;transition:all .15s}
+    .logout-btn:hover{border-color:var(--red);color:var(--red)}
+
+    /* ── MAIN ── */
+    .main{margin-left:240px;flex:1;min-height:100vh}
+    .topbar{padding:20px 32px;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;background:var(--bg);position:sticky;top:0;z-index:50}
+    .page-title{font-size:1.1rem;font-weight:700}
+    .page-sub{font-size:.78rem;color:var(--muted);margin-top:2px}
+    .topbar-right{display:flex;align-items:center;gap:12px}
+    .status-dot{width:8px;height:8px;border-radius:50%;background:var(--green);box-shadow:0 0 8px var(--green);animation:pulse 2s infinite}
+    @keyframes pulse{0%,100%{opacity:1}50%{opacity:.5}}
+    .status-label{font-size:.78rem;color:var(--muted)}
+    .refresh-btn{padding:8px 14px;background:var(--card2);border:1px solid var(--border);border-radius:8px;color:var(--text);font-size:.8rem;cursor:pointer;font-family:'Inter',sans-serif;transition:all .15s}
+    .refresh-btn:hover{border-color:var(--accent);color:var(--accent)}
+    .content{padding:28px 32px}
+
+    /* ── STAT CARDS ── */
+    .stats-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin-bottom:28px}
+    .stat-card{background:var(--card);border:1px solid var(--border);border-radius:14px;padding:20px;position:relative;overflow:hidden;transition:transform .2s}
+    .stat-card:hover{transform:translateY(-2px)}
+    .stat-card::before{content:'';position:absolute;top:0;left:0;right:0;height:2px}
+    .stat-card.blue::before{background:linear-gradient(90deg,var(--accent),var(--accent2))}
+    .stat-card.green::before{background:linear-gradient(90deg,var(--green),#34d399)}
+    .stat-card.yellow::before{background:linear-gradient(90deg,var(--yellow),#fbbf24)}
+    .stat-card.red::before{background:linear-gradient(90deg,var(--red),#f87171)}
+    .stat-icon{font-size:1.8rem;margin-bottom:12px}
+    .stat-value{font-size:1.9rem;font-weight:800;font-family:'JetBrains Mono',monospace;letter-spacing:-1px}
+    .stat-label{font-size:.78rem;color:var(--muted);margin-top:4px;font-weight:500}
+    .stat-change{font-size:.72rem;margin-top:8px;font-weight:600}
+    .stat-change.up{color:var(--green)}
+    .stat-change.warn{color:var(--yellow)}
+
+    /* ── SECTION HEADER ── */
+    .section-header{display:flex;align-items:center;justify-content:space-between;margin-bottom:16px}
+    .section-title{font-size:.95rem;font-weight:700}
+    .section-action{padding:7px 14px;background:var(--accent);color:white;border:none;border-radius:8px;font-size:.78rem;font-weight:600;cursor:pointer;font-family:'Inter',sans-serif;transition:opacity .2s}
+    .section-action:hover{opacity:.85}
+
+    /* ── TABLES ── */
+    .table-card{background:var(--card);border:1px solid var(--border);border-radius:14px;overflow:hidden;margin-bottom:24px}
+    table{width:100%;border-collapse:collapse}
+    th{padding:12px 16px;text-align:left;font-size:.72rem;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.06em;background:var(--card2);border-bottom:1px solid var(--border)}
+    td{padding:14px 16px;font-size:.84rem;border-bottom:1px solid var(--border)}
+    tr:last-child td{border-bottom:none}
+    tr:hover td{background:rgba(255,255,255,.02)}
+    .vendor-name{font-weight:600;font-size:.88rem}
+    .vendor-phone{font-family:'JetBrains Mono',monospace;font-size:.78rem;color:var(--muted)}
+    .vendor-services{display:flex;flex-wrap:wrap;gap:4px}
+    .tag{display:inline-block;padding:2px 8px;border-radius:20px;font-size:.68rem;font-weight:600;background:rgba(67,97,238,.15);color:var(--accent);border:1px solid rgba(67,97,238,.2)}
+    .tag.green{background:rgba(16,185,129,.15);color:var(--green);border-color:rgba(16,185,129,.2)}
+    .tag.yellow{background:rgba(245,158,11,.15);color:var(--yellow);border-color:rgba(245,158,11,.2)}
+    .tag.red{background:rgba(239,68,68,.15);color:var(--red);border-color:rgba(239,68,68,.2)}
+
+    /* ── STATUS BADGE ── */
+    .badge{display:inline-flex;align-items:center;gap:5px;padding:4px 10px;border-radius:20px;font-size:.72rem;font-weight:700}
+    .badge.pending{background:rgba(245,158,11,.1);color:var(--yellow);border:1px solid rgba(245,158,11,.2)}
+    .badge.active{background:rgba(16,185,129,.1);color:var(--green);border:1px solid rgba(16,185,129,.2)}
+    .badge.rejected{background:rgba(239,68,68,.1);color:var(--red);border:1px solid rgba(239,68,68,.2)}
+    .badge.completed{background:rgba(67,97,238,.1);color:var(--accent);border:1px solid rgba(67,97,238,.2)}
+    .badge::before{content:'';width:5px;height:5px;border-radius:50%;background:currentColor}
+
+    /* ── ACTION BUTTONS ── */
+    .action-row{display:flex;gap:6px}
+    .btn-approve{padding:5px 12px;background:rgba(16,185,129,.15);color:var(--green);border:1px solid rgba(16,185,129,.3);border-radius:6px;font-size:.75rem;font-weight:600;cursor:pointer;font-family:'Inter',sans-serif;transition:all .15s}
+    .btn-approve:hover{background:var(--green);color:white}
+    .btn-reject{padding:5px 12px;background:rgba(239,68,68,.1);color:var(--red);border:1px solid rgba(239,68,68,.2);border-radius:6px;font-size:.75rem;font-weight:600;cursor:pointer;font-family:'Inter',sans-serif;transition:all .15s}
+    .btn-reject:hover{background:var(--red);color:white}
+    .btn-view{padding:5px 12px;background:rgba(67,97,238,.1);color:var(--accent);border:1px solid rgba(67,97,238,.2);border-radius:6px;font-size:.75rem;font-weight:600;cursor:pointer;font-family:'Inter',sans-serif;transition:all .15s}
+    .btn-view:hover{background:var(--accent);color:white}
+
+    /* ── TWO COL ── */
+    .two-col{display:grid;grid-template-columns:1fr 1fr;gap:20px;margin-bottom:24px}
+
+    /* ── EMPTY STATE ── */
+    .empty{padding:40px;text-align:center;color:var(--muted)}
+    .empty .icon{font-size:2.5rem;margin-bottom:12px}
+    .empty p{font-size:.85rem}
+
+    /* ── LOADING ── */
+    .loading{padding:32px;text-align:center;color:var(--muted);font-size:.85rem}
+    .spinner{width:24px;height:24px;border:2px solid var(--border);border-top-color:var(--accent);border-radius:50%;animation:spin .7s linear infinite;margin:0 auto 12px}
+    @keyframes spin{to{transform:rotate(360deg)}}
+
+    /* ── MODAL ── */
+    .modal-overlay{position:fixed;inset:0;background:rgba(0,0,0,.75);z-index:200;display:none;align-items:center;justify-content:center;padding:20px}
+    .modal-overlay.open{display:flex}
+    .modal{background:var(--card);border:1px solid var(--border);border-radius:16px;width:100%;max-width:520px;max-height:85vh;overflow-y:auto}
+    .modal-header{padding:20px 24px;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between}
+    .modal-title{font-weight:700;font-size:.95rem}
+    .modal-close{background:none;border:none;color:var(--muted);cursor:pointer;font-size:1.2rem;line-height:1}
+    .modal-body{padding:24px}
+    .modal-field{margin-bottom:16px}
+    .modal-field label{font-size:.75rem;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.05em;display:block;margin-bottom:6px}
+    .modal-field p{font-size:.88rem;color:var(--text)}
+    .modal-field .mono{font-family:'JetBrains Mono',monospace;font-size:.8rem;color:var(--accent)}
+    .modal-photo{width:80px;height:80px;border-radius:50%;object-fit:cover;border:3px solid var(--border);background:var(--card2)}
+    .modal-actions{padding:16px 24px;border-top:1px solid var(--border);display:flex;gap:10px;justify-content:flex-end}
+
+    /* ── TOAST ── */
+    .toast{position:fixed;bottom:24px;right:24px;padding:12px 20px;border-radius:10px;font-size:.85rem;font-weight:600;z-index:300;opacity:0;transform:translateY(10px);transition:all .3s;pointer-events:none}
+    .toast.show{opacity:1;transform:translateY(0)}
+    .toast.success{background:var(--green);color:white}
+    .toast.error{background:var(--red);color:white}
+
+    /* ── SEARCH BAR ── */
+    .search-bar{display:flex;gap:10px;margin-bottom:16px}
+    .search-input{flex:1;padding:9px 14px;background:var(--card2);border:1px solid var(--border);border-radius:8px;color:var(--text);font-size:.85rem;font-family:'Inter',sans-serif;outline:none}
+    .search-input:focus{border-color:var(--accent)}
+    .filter-select{padding:9px 12px;background:var(--card2);border:1px solid var(--border);border-radius:8px;color:var(--text);font-size:.82rem;font-family:'Inter',sans-serif;outline:none}
+
+    /* ── PAGES ── */
+    .page{display:none}
+    .page.active{display:block}
+
+    @media(max-width:768px){
+      .sidebar{transform:translateX(-100%)}
+      .sidebar.open{transform:translateX(0)}
+      .main{margin-left:0}
+      .stats-grid{grid-template-columns:1fr 1fr}
+      .two-col{grid-template-columns:1fr}
+    }
+  </style>
+</head>
+<body>
+
+<!-- LOGIN -->
+<div id="login-screen">
+  <div class="login-box">
+    <div class="login-logo">Local<span>Connect</span></div>
+    <p class="login-sub">Admin Dashboard — Restricted Access</p>
+    <input type="email" id="login-email" placeholder="Admin email address" autocomplete="email">
+    <input type="password" id="login-pass" placeholder="Password" autocomplete="current-password">
+    <button class="login-btn" onclick="doLogin()">Sign In →</button>
+    <div class="login-err" id="login-err"></div>
+  </div>
+</div>
+
+<!-- APP -->
+<div id="app">
+<div class="layout">
+
+  <!-- SIDEBAR -->
+  <aside class="sidebar" id="sidebar">
+    <div class="sidebar-logo">
+      <h1>Local<span>Connect</span></h1>
+      <p>Admin Dashboard</p>
+    </div>
+    <nav class="sidebar-nav">
+      <div class="nav-section">Overview</div>
+      <button class="nav-item active" onclick="showPage('dashboard',this)">
+        <span class="icon">📊</span> Dashboard
+      </button>
+      <div class="nav-section">Vendors</div>
+      <button class="nav-item" onclick="showPage('pending',this)">
+        <span class="icon">⏳</span> Pending Review
+        <span class="nav-badge" id="pending-badge">0</span>
+      </button>
+      <button class="nav-item" onclick="showPage('vendors',this)">
+        <span class="icon">👷</span> All Vendors
+      </button>
+      <div class="nav-section">Activity</div>
+      <button class="nav-item" onclick="showPage('requests',this)">
+        <span class="icon">📋</span> Service Requests
+      </button>
+      <button class="nav-item" onclick="showPage('jobs',this)">
+        <span class="icon">✅</span> Jobs
+      </button>
+      <button class="nav-item" onclick="showPage('buyers',this)">
+        <span class="icon">👥</span> Buyers
+      </button>
+      <div class="nav-section">Finance</div>
+      <button class="nav-item" onclick="showPage('payments',this)">
+        <span class="icon">💳</span> Payments
+      </button>
+    </nav>
+    <div class="sidebar-bottom">
+      <div class="user-pill">
+        <div class="user-avatar" id="user-avatar">A</div>
+        <div class="user-info">
+          <div class="name" id="user-name">Admin</div>
+          <div class="role">Super Admin</div>
+        </div>
+      </div>
+      <button class="logout-btn" onclick="doLogout()">Sign Out</button>
+    </div>
+  </aside>
+
+  <!-- MAIN -->
+  <main class="main">
+    <div class="topbar">
+      <div>
+        <div class="page-title" id="topbar-title">Dashboard</div>
+        <div class="page-sub" id="topbar-sub">Welcome back — here's what's happening</div>
+      </div>
+      <div class="topbar-right">
+        <div class="status-dot"></div>
+        <span class="status-label" id="bot-status">Checking bot...</span>
+        <button class="refresh-btn" onclick="loadCurrentPage()">↻ Refresh</button>
+      </div>
+    </div>
+
+    <div class="content">
+
+      <!-- DASHBOARD PAGE -->
+      <div class="page active" id="page-dashboard">
+        <div class="stats-grid">
+          <div class="stat-card blue">
+            <div class="stat-icon">👷</div>
+            <div class="stat-value" id="stat-vendors">—</div>
+            <div class="stat-label">Active Vendors</div>
+            <div class="stat-change warn" id="stat-pending-label">— pending review</div>
+          </div>
+          <div class="stat-card green">
+            <div class="stat-icon">👥</div>
+            <div class="stat-value" id="stat-buyers">—</div>
+            <div class="stat-label">Registered Buyers</div>
+            <div class="stat-change up">Platform users</div>
+          </div>
+          <div class="stat-card yellow">
+            <div class="stat-icon">📋</div>
+            <div class="stat-value" id="stat-requests">—</div>
+            <div class="stat-label">Service Requests</div>
+            <div class="stat-change up">Total all time</div>
+          </div>
+          <div class="stat-card red">
+            <div class="stat-icon">✅</div>
+            <div class="stat-value" id="stat-jobs">—</div>
+            <div class="stat-label">Completed Jobs</div>
+            <div class="stat-change up" id="stat-revenue-label">₦— connection fees</div>
+          </div>
+        </div>
+
+        <div class="two-col">
+          <div>
+            <div class="section-header">
+              <div class="section-title">⏳ Vendors Awaiting Approval</div>
+              <button class="section-action" onclick="showPage('pending', document.querySelector('[onclick*=pending]'))">View All</button>
+            </div>
+            <div class="table-card" id="dash-pending-table">
+              <div class="loading"><div class="spinner"></div>Loading...</div>
+            </div>
+          </div>
+          <div>
+            <div class="section-header">
+              <div class="section-title">📋 Recent Service Requests</div>
+              <button class="section-action" onclick="showPage('requests', document.querySelector('[onclick*=requests]'))">View All</button>
+            </div>
+            <div class="table-card" id="dash-requests-table">
+              <div class="loading"><div class="spinner"></div>Loading...</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="section-header">
+          <div class="section-title">💳 Recent Payments</div>
+        </div>
+        <div class="table-card" id="dash-payments-table">
+          <div class="loading"><div class="spinner"></div>Loading...</div>
+        </div>
+      </div>
+
+      <!-- PENDING VENDORS PAGE -->
+      <div class="page" id="page-pending">
+        <div class="search-bar">
+          <input class="search-input" id="pending-search" placeholder="Search by name, phone, city..." oninput="filterPending()">
+          <select class="filter-select" id="pending-state-filter" onchange="filterPending()">
+            <option value="">All States</option>
+            <option>Abia</option><option>Anambra</option><option>Enugu</option>
+            <option>Imo</option><option>Rivers</option><option>Lagos</option>
+          </select>
+        </div>
+        <div class="table-card">
+          <table>
+            <thead>
+              <tr><th>Vendor</th><th>Services</th><th>Location</th><th>NIN</th><th>Submitted</th><th>Actions</th></tr>
+            </thead>
+            <tbody id="pending-tbody">
+              <tr><td colspan="6"><div class="loading"><div class="spinner"></div>Loading...</div></td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- ALL VENDORS PAGE -->
+      <div class="page" id="page-vendors">
+        <div class="search-bar">
+          <input class="search-input" id="vendor-search" placeholder="Search vendors..." oninput="filterVendors()">
+          <select class="filter-select" id="vendor-status-filter" onchange="filterVendors()">
+            <option value="">All Status</option>
+            <option value="true">Active</option>
+            <option value="false">Inactive</option>
+          </select>
+        </div>
+        <div class="table-card">
+          <table>
+            <thead>
+              <tr><th>Vendor</th><th>Services</th><th>Location</th><th>Rating</th><th>Jobs</th><th>Status</th><th>Actions</th></tr>
+            </thead>
+            <tbody id="vendors-tbody">
+              <tr><td colspan="7"><div class="loading"><div class="spinner"></div>Loading...</div></td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- REQUESTS PAGE -->
+      <div class="page" id="page-requests">
+        <div class="table-card">
+          <table>
+            <thead>
+              <tr><th>Service</th><th>Location</th><th>Buyer</th><th>Status</th><th>Fee Paid</th><th>Time</th></tr>
+            </thead>
+            <tbody id="requests-tbody">
+              <tr><td colspan="6"><div class="loading"><div class="spinner"></div>Loading...</div></td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- JOBS PAGE -->
+      <div class="page" id="page-jobs">
+        <div class="table-card">
+          <table>
+            <thead>
+              <tr><th>Job ID</th><th>Vendor</th><th>Buyer</th><th>Status</th><th>Rating</th><th>Completed</th></tr>
+            </thead>
+            <tbody id="jobs-tbody">
+              <tr><td colspan="6"><div class="loading"><div class="spinner"></div>Loading...</div></td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- BUYERS PAGE -->
+      <div class="page" id="page-buyers">
+        <div class="table-card">
+          <table>
+            <thead>
+              <tr><th>Phone</th><th>Name</th><th>Bookings</th><th>Rating</th><th>Status</th><th>Actions</th></tr>
+            </thead>
+            <tbody id="buyers-tbody">
+              <tr><td colspan="6"><div class="loading"><div class="spinner"></div>Loading...</div></td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- PAYMENTS PAGE -->
+      <div class="page" id="page-payments">
+        <div class="table-card">
+          <table>
+            <thead>
+              <tr><th>Reference</th><th>Buyer</th><th>Amount</th><th>Status</th><th>Date</th></tr>
+            </thead>
+            <tbody id="payments-tbody">
+              <tr><td colspan="5"><div class="loading"><div class="spinner"></div>Loading...</div></td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+    </div><!-- /content -->
+  </main>
+</div>
+</div>
+
+<!-- VENDOR DETAIL MODAL -->
+<div class="modal-overlay" id="vendor-modal">
+  <div class="modal">
+    <div class="modal-header">
+      <div class="modal-title">Vendor Profile</div>
+      <button class="modal-close" onclick="closeModal()">✕</button>
+    </div>
+    <div class="modal-body" id="modal-body"></div>
+    <div class="modal-actions" id="modal-actions"></div>
+  </div>
+</div>
+
+<!-- TOAST -->
+<div class="toast" id="toast"></div>
+
+<script>
+const SUPABASE_URL = 'https://avtlsjoszhqkpfnivvxu.supabase.co'
+const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF2dGxzam9zemhxa3Bmbml2dnh1Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODIwNDk0MzIsImV4cCI6MjA5NzYyNTQzMn0.aj-wzhTKacgdnUks8dGsTKVH-7daWVEueRjzxxdswAs'
+const API_URL = 'https://localconnect-api.onrender.com'
+
+const sb = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY)
+
+let currentPage = 'dashboard'
+let allPending = []
+let allVendors = []
+
+// ── AUTH ──────────────────────────────────────────────────────────────────────
+async function doLogin() {
+  const email = document.getElementById('login-email').value
+  const pass  = document.getElementById('login-pass').value
+  const err   = document.getElementById('login-err')
+  err.style.display = 'none'
+
+  const { error } = await sb.auth.signInWithPassword({ email, password: pass })
+  if (error) {
+    err.textContent = 'Invalid email or password'
+    err.style.display = 'block'
+    return
+  }
+  showApp()
+}
+
+async function doLogout() {
+  await sb.auth.signOut()
+  document.getElementById('app').style.display = 'none'
+  document.getElementById('login-screen').style.display = 'flex'
+}
+
+async function checkSession() {
+  const { data: { session } } = await sb.auth.getSession()
+  if (session) {
+    showApp()
+  }
+}
+
+function showApp() {
+  document.getElementById('login-screen').style.display = 'none'
+  document.getElementById('app').style.display = 'block'
+  loadDashboard()
+  checkBotStatus()
+  setInterval(checkBotStatus, 30000)
+}
+
+// ── NAVIGATION ────────────────────────────────────────────────────────────────
+function showPage(name, btn) {
+  document.querySelectorAll('.page').forEach(p => p.classList.remove('active'))
+  document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'))
+  document.getElementById('page-' + name).classList.add('active')
+  if (btn) btn.classList.add('active')
+  currentPage = name
+
+  const titles = {
+    dashboard: ['Dashboard', 'Welcome back — here\'s what\'s happening'],
+    pending: ['Pending Vendors', 'Review and approve vendor applications'],
+    vendors: ['All Vendors', 'Manage your vendor network'],
+    requests: ['Service Requests', 'Live and historical service requests'],
+    jobs: ['Jobs', 'All matched and completed jobs'],
+    buyers: ['Buyers', 'People using the platform'],
+    payments: ['Payments', 'Connection fee payments'],
+  }
+  document.getElementById('topbar-title').textContent = titles[name]?.[0] || name
+  document.getElementById('topbar-sub').textContent  = titles[name]?.[1] || ''
+
+  loadCurrentPage()
+}
+
+function loadCurrentPage() {
+  if (currentPage === 'dashboard') loadDashboard()
+  else if (currentPage === 'pending') loadPending()
+  else if (currentPage === 'vendors') loadVendors()
+  else if (currentPage === 'requests') loadRequests()
+  else if (currentPage === 'jobs') loadJobs()
+  else if (currentPage === 'buyers') loadBuyers()
+  else if (currentPage === 'payments') loadPayments()
+}
+
+// ── BOT STATUS ────────────────────────────────────────────────────────────────
+async function checkBotStatus() {
+  try {
+    const res = await fetch(API_URL + '/health', { signal: AbortSignal.timeout(5000) })
+    const data = await res.json()
+    const el = document.getElementById('bot-status')
+    if (data.whatsapp?.connected) {
+      el.textContent = 'Bot connected'
+      el.style.color = 'var(--green)'
+    } else if (data.whatsapp?.hasQR) {
+      el.textContent = 'Awaiting QR scan'
+      el.style.color = 'var(--yellow)'
+    } else {
+      el.textContent = 'Bot starting...'
+      el.style.color = 'var(--yellow)'
+    }
+  } catch {
+    document.getElementById('bot-status').textContent = 'Bot offline'
+    document.getElementById('bot-status').style.color = 'var(--red)'
+  }
+}
+
+// ── DASHBOARD ─────────────────────────────────────────────────────────────────
+async function loadDashboard() {
+  const [vendors, pending, buyers, requests, jobs, payments] = await Promise.all([
+    sb.from('vendors').select('id', { count: 'exact' }).eq('is_active', true),
+    sb.from('vendors').select('id', { count: 'exact' }).eq('is_active', false),
+    sb.from('buyers').select('id', { count: 'exact' }),
+    sb.from('service_requests').select('id', { count: 'exact' }),
+    sb.from('jobs').select('id', { count: 'exact' }).eq('status', 'completed'),
+    sb.from('payments').select('amount').eq('paystack_status', 'success'),
+  ])
+
+  document.getElementById('stat-vendors').textContent = vendors.count ?? 0
+  document.getElementById('stat-buyers').textContent  = buyers.count ?? 0
+  document.getElementById('stat-requests').textContent = requests.count ?? 0
+  document.getElementById('stat-jobs').textContent     = jobs.count ?? 0
+  document.getElementById('stat-pending-label').textContent = `${pending.count ?? 0} pending review`
+  document.getElementById('pending-badge').textContent = pending.count ?? 0
+
+  const revenue = (payments.data || []).reduce((s, p) => s + (p.amount || 0), 0)
+  document.getElementById('stat-revenue-label').textContent = `₦${(revenue/100).toLocaleString()} connection fees`
+
+  loadDashPending()
+  loadDashRequests()
+  loadDashPayments()
+}
+
+async function loadDashPending() {
+  const { data } = await sb.from('vendors').select('id,full_name,phone,services,city,created_at').eq('is_active', false).order('created_at', { ascending: false }).limit(5)
+  const el = document.getElementById('dash-pending-table')
+  if (!data?.length) { el.innerHTML = `<div class="empty"><div class="icon">✅</div><p>No pending vendors</p></div>`; return }
+  el.innerHTML = `<table><thead><tr><th>Name</th><th>Services</th><th>City</th><th>Action</th></tr></thead><tbody>${
+    data.map(v => `<tr>
+      <td><div class="vendor-name">${v.full_name}</div><div class="vendor-phone">${v.phone}</div></td>
+      <td><div class="vendor-services">${(v.services||[]).slice(0,2).map(s=>`<span class="tag">${s}</span>`).join('')}</div></td>
+      <td>${v.city||'—'}</td>
+      <td><div class="action-row">
+        <button class="btn-approve" onclick="approveVendor('${v.id}','${v.full_name}')">✓ Approve</button>
+        <button class="btn-view" onclick="viewVendor('${v.id}')">View</button>
+      </div></td>
+    </tr>`).join('')
+  }</tbody></table>`
+}
+
+async function loadDashRequests() {
+  const { data } = await sb.from('service_requests').select('service_type,location_address,status,created_at').order('created_at', { ascending: false }).limit(5)
+  const el = document.getElementById('dash-requests-table')
+  if (!data?.length) { el.innerHTML = `<div class="empty"><div class="icon">📋</div><p>No requests yet</p></div>`; return }
+  el.innerHTML = `<table><thead><tr><th>Service</th><th>Area</th><th>Status</th><th>Time</th></tr></thead><tbody>${
+    data.map(r => `<tr>
+      <td><span class="tag">${fmtService(r.service_type)}</span></td>
+      <td style="color:var(--muted);font-size:.8rem">${r.location_address||'—'}</td>
+      <td><span class="badge ${r.status}">${r.status}</span></td>
+      <td style="color:var(--muted);font-size:.78rem;font-family:'JetBrains Mono',monospace">${timeAgo(r.created_at)}</td>
+    </tr>`).join('')
+  }</tbody></table>`
+}
+
+async function loadDashPayments() {
+  const { data } = await sb.from('payments').select('paystack_reference,amount,paystack_status,paid_at').order('created_at', { ascending: false }).limit(5)
+  const el = document.getElementById('dash-payments-table')
+  if (!data?.length) { el.innerHTML = `<div class="empty"><div class="icon">💳</div><p>No payments yet</p></div>`; return }
+  el.innerHTML = `<table><thead><tr><th>Reference</th><th>Amount</th><th>Status</th><th>Date</th></tr></thead><tbody>${
+    data.map(p => `<tr>
+      <td style="font-family:'JetBrains Mono',monospace;font-size:.78rem;color:var(--accent)">${p.paystack_reference||'—'}</td>
+      <td style="font-weight:600">₦${((p.amount||0)/100).toLocaleString()}</td>
+      <td><span class="badge ${p.paystack_status==='success'?'active':'pending'}">${p.paystack_status||'pending'}</span></td>
+      <td style="color:var(--muted);font-size:.78rem">${p.paid_at ? new Date(p.paid_at).toLocaleDateString() : '—'}</td>
+    </tr>`).join('')
+  }</tbody></table>`
+}
+
+// ── PENDING VENDORS ───────────────────────────────────────────────────────────
+async function loadPending() {
+  const { data } = await sb.from('vendors').select('*').eq('is_active', false).order('created_at', { ascending: false })
+  allPending = data || []
+  document.getElementById('pending-badge').textContent = allPending.length
+  renderPending(allPending)
+}
+
+function filterPending() {
+  const q = document.getElementById('pending-search').value.toLowerCase()
+  const st = document.getElementById('pending-state-filter').value.toLowerCase()
+  renderPending(allPending.filter(v =>
+    (!q || v.full_name?.toLowerCase().includes(q) || v.phone?.includes(q) || v.city?.toLowerCase().includes(q)) &&
+    (!st || v.state?.toLowerCase().includes(st))
+  ))
+}
+
+function renderPending(data) {
+  const tbody = document.getElementById('pending-tbody')
+  if (!data.length) { tbody.innerHTML = `<tr><td colspan="6"><div class="empty"><div class="icon">🎉</div><p>No pending vendors</p></div></td></tr>`; return }
+  tbody.innerHTML = data.map(v => `<tr>
+    <td><div class="vendor-name">${v.full_name}</div><div class="vendor-phone">${v.phone}</div></td>
+    <td><div class="vendor-services">${(v.services||[]).map(s=>`<span class="tag">${fmtService(s)}</span>`).join('')}</div></td>
+    <td><span style="font-size:.82rem">${v.area||''}, ${v.city||''}</span></td>
+    <td>${v.nin ? `<span class="badge active">✓ Provided</span>` : `<span class="badge pending">Not provided</span>`}</td>
+    <td style="font-size:.78rem;color:var(--muted);font-family:'JetBrains Mono',monospace">${timeAgo(v.created_at)}</td>
+    <td><div class="action-row">
+      <button class="btn-approve" onclick="approveVendor('${v.id}','${v.full_name}')">✓ Approve</button>
+      <button class="btn-reject" onclick="rejectVendor('${v.id}','${v.full_name}')">✗ Reject</button>
+      <button class="btn-view" onclick="viewVendor('${v.id}')">View</button>
+    </div></td>
+  </tr>`).join('')
+}
+
+// ── ALL VENDORS ───────────────────────────────────────────────────────────────
+async function loadVendors() {
+  const { data } = await sb.from('vendors').select('*').order('created_at', { ascending: false })
+  allVendors = data || []
+  renderVendors(allVendors)
+}
+
+function filterVendors() {
+  const q  = document.getElementById('vendor-search').value.toLowerCase()
+  const st = document.getElementById('vendor-status-filter').value
+  renderVendors(allVendors.filter(v =>
+    (!q || v.full_name?.toLowerCase().includes(q) || v.phone?.includes(q)) &&
+    (st === '' || String(v.is_active) === st)
+  ))
+}
+
+function renderVendors(data) {
+  const tbody = document.getElementById('vendors-tbody')
+  if (!data.length) { tbody.innerHTML = `<tr><td colspan="7"><div class="empty"><div class="icon">👷</div><p>No vendors found</p></div></td></tr>`; return }
+  tbody.innerHTML = data.map(v => `<tr>
+    <td><div class="vendor-name">${v.full_name}</div><div class="vendor-phone">${v.phone}</div></td>
+    <td><div class="vendor-services">${(v.services||[]).slice(0,3).map(s=>`<span class="tag">${fmtService(s)}</span>`).join('')}${v.services?.length>3?`<span class="tag">+${v.services.length-3}</span>`:''}</div></td>
+    <td style="font-size:.82rem">${v.city||'—'}, ${v.state||''}</td>
+    <td><span style="font-family:'JetBrains Mono',monospace;font-size:.85rem;color:${v.rating>=4?'var(--green)':v.rating>=2.5?'var(--yellow)':'var(--red)'}">${v.rating||'0.00'} ⭐</span></td>
+    <td style="font-family:'JetBrains Mono',monospace;font-size:.82rem">${v.total_jobs||0}</td>
+    <td>${v.is_active ? `<span class="badge active">Active</span>` : `<span class="badge pending">Inactive</span>`}</td>
+    <td><div class="action-row">
+      <button class="btn-view" onclick="viewVendor('${v.id}')">View</button>
+      ${v.is_active
+        ? `<button class="btn-reject" onclick="deactivateVendor('${v.id}','${v.full_name}')">Deactivate</button>`
+        : `<button class="btn-approve" onclick="approveVendor('${v.id}','${v.full_name}')">Activate</button>`}
+    </div></td>
+  </tr>`).join('')
+}
+
+// ── REQUESTS ──────────────────────────────────────────────────────────────────
+async function loadRequests() {
+  const { data } = await sb.from('service_requests').select('*').order('created_at', { ascending: false }).limit(50)
+  const tbody = document.getElementById('requests-tbody')
+  if (!data?.length) { tbody.innerHTML = `<tr><td colspan="6"><div class="empty"><div class="icon">📋</div><p>No requests yet</p></div></td></tr>`; return }
+  tbody.innerHTML = data.map(r => `<tr>
+    <td><span class="tag">${fmtService(r.service_type)}</span></td>
+    <td style="font-size:.82rem;color:var(--muted)">${r.location_address||'—'}</td>
+    <td style="font-family:'JetBrains Mono',monospace;font-size:.78rem;color:var(--accent)">${r.buyer_id?.slice(0,8)||'—'}</td>
+    <td><span class="badge ${r.status}">${r.status}</span></td>
+    <td>${r.connection_fee_paid ? `<span class="badge active">Paid</span>` : `<span class="badge pending">Unpaid</span>`}</td>
+    <td style="font-size:.78rem;color:var(--muted);font-family:'JetBrains Mono',monospace">${timeAgo(r.created_at)}</td>
+  </tr>`).join('')
+}
+
+// ── JOBS ──────────────────────────────────────────────────────────────────────
+async function loadJobs() {
+  const { data } = await sb.from('jobs').select('*').order('created_at', { ascending: false }).limit(50)
+  const tbody = document.getElementById('jobs-tbody')
+  if (!data?.length) { tbody.innerHTML = `<tr><td colspan="6"><div class="empty"><div class="icon">✅</div><p>No jobs yet</p></div></td></tr>`; return }
+  tbody.innerHTML = data.map(j => `<tr>
+    <td style="font-family:'JetBrains Mono',monospace;font-size:.75rem;color:var(--muted)">${j.id.slice(0,8)}...</td>
+    <td style="font-family:'JetBrains Mono',monospace;font-size:.78rem;color:var(--accent)">${j.vendor_id?.slice(0,8)||'—'}</td>
+    <td style="font-family:'JetBrains Mono',monospace;font-size:.78rem">${j.buyer_id?.slice(0,8)||'—'}</td>
+    <td><span class="badge ${j.status==='completed'?'completed':j.status==='confirmed'?'active':'pending'}">${j.status}</span></td>
+    <td>${j.buyer_rating ? '⭐'.repeat(j.buyer_rating) : '—'}</td>
+    <td style="font-size:.78rem;color:var(--muted)">${j.completed_at ? new Date(j.completed_at).toLocaleDateString() : '—'}</td>
+  </tr>`).join('')
+}
+
+// ── BUYERS ────────────────────────────────────────────────────────────────────
+async function loadBuyers() {
+  const { data } = await sb.from('buyers').select('*').order('created_at', { ascending: false }).limit(50)
+  const tbody = document.getElementById('buyers-tbody')
+  if (!data?.length) { tbody.innerHTML = `<tr><td colspan="6"><div class="empty"><div class="icon">👥</div><p>No buyers yet</p></div></td></tr>`; return }
+  tbody.innerHTML = data.map(b => `<tr>
+    <td style="font-family:'JetBrains Mono',monospace;font-size:.85rem">${b.phone}</td>
+    <td>${b.full_name||'—'}</td>
+    <td style="font-family:'JetBrains Mono',monospace">${b.total_bookings||0}</td>
+    <td>${b.rating||'—'}</td>
+    <td>${b.is_blocked ? `<span class="badge rejected">Blocked</span>` : `<span class="badge active">Active</span>`}</td>
+    <td><div class="action-row">
+      ${b.is_blocked
+        ? `<button class="btn-approve" onclick="unblockBuyer('${b.id}')">Unblock</button>`
+        : `<button class="btn-reject" onclick="blockBuyer('${b.id}','${b.phone}')">Block</button>`}
+    </div></td>
+  </tr>`).join('')
+}
+
+// ── PAYMENTS ──────────────────────────────────────────────────────────────────
+async function loadPayments() {
+  const { data } = await sb.from('payments').select('*').order('created_at', { ascending: false }).limit(50)
+  const tbody = document.getElementById('payments-tbody')
+  if (!data?.length) { tbody.innerHTML = `<tr><td colspan="5"><div class="empty"><div class="icon">💳</div><p>No payments yet</p></div></td></tr>`; return }
+  tbody.innerHTML = data.map(p => `<tr>
+    <td style="font-family:'JetBrains Mono',monospace;font-size:.78rem;color:var(--accent)">${p.paystack_reference||'—'}</td>
+    <td style="font-family:'JetBrains Mono',monospace;font-size:.78rem">${p.buyer_id?.slice(0,8)||'—'}</td>
+    <td style="font-weight:700">₦${((p.amount||0)/100).toLocaleString()}</td>
+    <td><span class="badge ${p.paystack_status==='success'?'active':'pending'}">${p.paystack_status||'pending'}</span></td>
+    <td style="font-size:.78rem;color:var(--muted)">${p.paid_at ? new Date(p.paid_at).toLocaleDateString('en-NG') : '—'}</td>
+  </tr>`).join('')
+}
+
+// ── VENDOR ACTIONS ────────────────────────────────────────────────────────────
+async function approveVendor(id, name) {
+  await sb.from('vendors').update({ is_active: true }).eq('id', id)
+  showToast(`✅ ${name} approved`, 'success')
+  loadCurrentPage()
+  loadDashboard()
+}
+
+async function rejectVendor(id, name) {
+  if (!confirm(`Reject and remove ${name}? This cannot be undone.`)) return
+  await sb.from('vendors').delete().eq('id', id)
+  showToast(`Vendor removed`, 'error')
+  loadCurrentPage()
+}
+
+async function deactivateVendor(id, name) {
+  await sb.from('vendors').update({ is_active: false }).eq('id', id)
+  showToast(`${name} deactivated`, 'error')
+  loadCurrentPage()
+}
+
+async function blockBuyer(id, phone) {
+  await sb.from('buyers').update({ is_blocked: true }).eq('id', id)
+  showToast(`${phone} blocked`, 'error')
+  loadBuyers()
+}
+
+async function unblockBuyer(id) {
+  await sb.from('buyers').update({ is_blocked: false }).eq('id', id)
+  showToast('Buyer unblocked', 'success')
+  loadBuyers()
+}
+
+async function viewVendor(id) {
+  const { data: v } = await sb.from('vendors').select('*').eq('id', id).single()
+  if (!v) return
+
+  document.getElementById('modal-body').innerHTML = `
+    <div style="display:flex;align-items:center;gap:16px;margin-bottom:20px">
+      ${v.photo_url ? `<img src="${v.photo_url}" class="modal-photo" alt="${v.full_name}">` : `<div class="modal-photo" style="display:flex;align-items:center;justify-content:center;font-size:1.8rem">👷</div>`}
+      <div>
+        <div style="font-size:1.1rem;font-weight:700">${v.full_name}</div>
+        <div style="font-family:'JetBrains Mono',monospace;font-size:.82rem;color:var(--accent);margin-top:4px">${v.phone}</div>
+        ${v.nin_verified ? `<span class="badge active" style="margin-top:6px;display:inline-flex">✓ NIN Verified</span>` : `<span class="badge pending" style="margin-top:6px;display:inline-flex">NIN Not Verified</span>`}
+      </div>
+    </div>
+    <div class="modal-field"><label>Services</label><div class="vendor-services">${(v.services||[]).map(s=>`<span class="tag">${fmtService(s)}</span>`).join('')}</div></div>
+    <div class="modal-field"><label>Location</label><p>${v.area}, ${v.city}, ${v.state}</p></div>
+    <div class="modal-field"><label>NIN</label><p class="mono">${v.nin || 'Not provided'}</p></div>
+    <div class="modal-field"><label>Rating</label><p>${v.rating} ⭐ (${v.total_reviews} reviews, ${v.total_jobs} jobs)</p></div>
+    <div class="modal-field"><label>Registered</label><p>${new Date(v.created_at).toLocaleString('en-NG')}</p></div>
+    ${v.video_url ? `<div class="modal-field"><label>Video Introduction</label><video controls style="width:100%;border-radius:8px;margin-top:4px" src="${v.video_url}"></video></div>` : ''}
+    ${v.voice_note_url ? `<div class="modal-field"><label>Voice Note</label><audio controls style="width:100%;margin-top:4px" src="${v.voice_note_url}"></audio></div>` : ''}
+  `
+
+  document.getElementById('modal-actions').innerHTML = v.is_active
+    ? `<button class="btn-reject" onclick="rejectVendor('${v.id}','${v.full_name}');closeModal()">Remove Vendor</button>`
+    : `
+      <button class="btn-reject" onclick="rejectVendor('${v.id}','${v.full_name}');closeModal()">Reject</button>
+      <button class="btn-approve" onclick="approveVendor('${v.id}','${v.full_name}');closeModal()">✓ Approve Vendor</button>
+    `
+
+  document.getElementById('vendor-modal').classList.add('open')
+}
+
+function closeModal() {
+  document.getElementById('vendor-modal').classList.remove('open')
+}
+
+// ── UTILITIES ─────────────────────────────────────────────────────────────────
+function fmtService(s) {
+  return (s||'').replace(/_/g,' ').replace(/\b\w/g,c=>c.toUpperCase())
+}
+
+function timeAgo(ts) {
+  if (!ts) return '—'
+  const diff = Date.now() - new Date(ts)
+  const m = Math.floor(diff/60000), h = Math.floor(m/60), d = Math.floor(h/24)
+  if (d > 0) return `${d}d ago`
+  if (h > 0) return `${h}h ago`
+  if (m > 0) return `${m}m ago`
+  return 'just now'
+}
+
+function showToast(msg, type='success') {
+  const t = document.getElementById('toast')
+  t.textContent = msg
+  t.className = `toast ${type} show`
+  setTimeout(() => t.classList.remove('show'), 3000)
+}
+
+// Close modal on overlay click
+document.getElementById('vendor-modal').addEventListener('click', e => {
+  if (e.target === e.currentTarget) closeModal()
+})
+
+// Keyboard shortcut: Escape closes modal
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closeModal() })
+
+// ── INIT ──────────────────────────────────────────────────────────────────────
+checkSession()
+</script>
+</body>
+</html>

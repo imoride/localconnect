@@ -44,3 +44,15 @@ services:
       - path: /*
         name: Cache-Control
         value: no-cache
+
+  - type: web
+    name: localconnect-admin
+    env: static
+    region: frankfurt
+    plan: free
+    rootDir: admin-dashboard
+    staticPublishPath: .
+    headers:
+      - path: /*
+        name: Cache-Control
+        value: no-cache
