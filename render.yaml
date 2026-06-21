@@ -9,7 +9,9 @@ services:
     startCommand: node src/index.js
     envVars:
       - key: SUPABASE_URL
-        sync: false
+        value: https://avtlsjoszhqkpfnivvxu.supabase.co
+      - key: SUPABASE_ANON_KEY
+        value: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF2dGxzam9zemhxa3Bmbml2dnh1Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODIwNDk0MzIsImV4cCI6MjA5NzYyNTQzMn0.aj-wzhTKacgdnUks8dGsTKVH-7daWVEueRjzxxdswAs
       - key: SUPABASE_SERVICE_KEY
         sync: false
       - key: TERMII_API_KEY
@@ -24,14 +26,21 @@ services:
         value: "500"
       - key: APP_URL
         sync: false
+      - key: ADMIN_PHONES
+        sync: false
       - key: PORT
-        value: "3000"
+        value: "10000"
       - key: NODE_ENV
         value: production
 
   - type: web
     name: localconnect-registration
     env: static
+    region: frankfurt
+    plan: free
     rootDir: registration-form
-    buildCommand: ""
     staticPublishPath: .
+    headers:
+      - path: /*
+        name: Cache-Control
+        value: no-cache

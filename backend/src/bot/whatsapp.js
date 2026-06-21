@@ -4,10 +4,22 @@ import makeWASocket, {
   fetchLatestBaileysVersion
 } from 'baileys'
 import { Boom } from '@hapi/boom'
-import qrcode from 'qrcode-terminal'
+import qrcodeTerminal from 'qrcode-terminal'
+import QRCode from 'qrcode'
 import { handleIncomingMessage } from './handler.js'
 
 let sock = null
+let currentQR = null       // latest QR string
+let botConnected = false
+
+export function getBotStatus() {
+  return { connected: botConnected, hasQR: !!currentQR }
+}
+
+export async function getQRCodeImage() {
+  if (!currentQR) return null
+  return await QRCode.toDataURL(currentQR)
+}
 
 export async function startWhatsAppBot() {
   const { state, saveCreds } = await useMultiFileAuthState('auth_info')
@@ -17,48 +29,53 @@ export async function startWhatsAppBot() {
     version,
     auth: state,
     printQRInTerminal: false,
-    logger: { level: 'silent', trace: () => {}, debug: () => {}, info: () => {}, warn: console.warn, error: console.error, fatal: console.error, child: () => ({}) }
+    logger: {
+      level: 'silent',
+      trace: () => {}, debug: () => {}, info: () => {},
+      warn: console.warn, error: console.error, fatal: console.error,
+      child: () => ({ trace: () => {}, debug: () => {}, info: () => {}, warn: () => {}, error: () => {}, fatal: () => {} })
+    }
   })
 
   sock.ev.on('creds.update', saveCreds)
 
   sock.ev.on('connection.update', ({ connection, lastDisconnect, qr }) => {
     if (qr) {
-      console.log('\n📱 Scan this QR code with WhatsApp:\n')
-      qrcode.generate(qr, { small: true })
-    }
-
-    if (connection === 'close') {
-      const shouldReconnect =
-        new Boom(lastDisconnect?.error)?.output?.statusCode !== DisconnectReason.loggedOut
-      console.log('Connection closed. Reconnecting:', shouldReconnect)
-      if (shouldReconnect) startWhatsAppBot()
+      currentQR = qr
+      botConnected = false
+      console.log('\n📱 QR Code ready — visit /qr in your browser to scan\n')
+      qrcodeTerminal.generate(qr, { small: true })
     }
 
     if (connection === 'open') {
-      console.log('✅ WhatsApp bot connected')
+      currentQR = null
+      botConnected = true
+      console.log('✅ WhatsApp bot connected and ready')
+    }
+
+    if (connection === 'close') {
+      botConnected = false
+      currentQR = null
+      const code = new Boom(lastDisconnect?.error)?.output?.statusCode
+      const shouldReconnect = code !== DisconnectReason.loggedOut
+      console.log('Connection closed. Code:', code, '— Reconnecting:', shouldReconnect)
+      if (shouldReconnect) {
+        setTimeout(() => startWhatsAppBot(), 3000)
+      }
     }
   })
 
   sock.ev.on('messages.upsert', async ({ messages, type }) => {
     if (type !== 'notify') return
-
     for (const msg of messages) {
-      if (msg.key.fromMe) continue
-      if (!msg.message) continue
-
+      if (msg.key.fromMe) return
+      if (!msg.message) return
       const from = msg.key.remoteJid
-      const text =
-        msg.message.conversation ||
-        msg.message.extendedTextMessage?.text ||
-        ''
-
-      if (!text) continue
-
+      if (!from || from.endsWith('@g.us')) return // ignore groups
       try {
-        await handleIncomingMessage(from, text.trim(), sock)
+        await handleIncomingMessage(from, msg, sock)
       } catch (err) {
-        console.error('Message handler error:', err)
+        console.error('Handler error:', err.message)
       }
     }
   })
@@ -67,6 +84,6 @@ export async function startWhatsAppBot() {
 }
 
 export async function sendMessage(jid, text) {
-  if (!sock) throw new Error('WhatsApp bot not connected')
+  if (!sock) throw new Error('Bot not connected')
   await sock.sendMessage(jid, { text })
 }
