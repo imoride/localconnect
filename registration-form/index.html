@@ -145,10 +145,21 @@
 
       <label style="margin-top:14px">Short Video Introduction <span class="required">*</span></label>
       <p class="note">30–60 seconds. Say your name, what you do, and your area.</p>
+
+      <!-- Live in-browser recording -->
+      <video id="video-preview" playsinline style="display:none; width:100%; border-radius:12px; background:#000; margin-bottom:8px;"></video>
+      <button type="button" class="record-btn" id="video-record-btn" onclick="toggleVideoRecording()">
+        <span id="video-record-icon">🎥</span>
+        <span id="video-record-text">Tap to record live video</span>
+      </button>
+
+      <p class="note" style="text-align:center; margin:10px 0 8px;">— or —</p>
+
+      <!-- Upload an existing video instead -->
       <div class="file-upload" id="video-upload-box" onclick="document.getElementById('video-input').click()">
-        <input type="file" id="video-input" name="video" accept="video/*" onchange="handleFileSelect('video-input','video-upload-box','video-label')">
-        <div class="icon">🎥</div>
-        <p id="video-label">Tap to record or upload your intro video</p>
+        <input type="file" id="video-input" name="video" accept="video/*" onchange="handleVideoFile()">
+        <div class="icon">📁</div>
+        <p id="video-label">Tap to upload a video instead</p>
       </div>
 
       <label style="margin-top:14px">Voice Note</label>
@@ -306,6 +317,13 @@
   let audioChunks = []
   let isRecording = false
 
+  // Live video recording state
+  let videoRecorder = null
+  let videoChunks = []
+  let videoStream = null
+  let isVideoRecording = false
+  let recordedVideoBlob = null
+
   async function sendOTP() {
     const phone = document.getElementById('phone-input').value
     if (!phone || phone.length < 10) { alert('Please enter a valid phone number'); return }
@@ -378,6 +396,80 @@
     }
   }
 
+  // ── Live video recording (front camera + mic) ────────────────────────────────
+  function pickVideoMime() {
+    const types = ['video/webm;codecs=vp8,opus', 'video/webm', 'video/mp4']
+    for (const t of types) {
+      if (window.MediaRecorder && MediaRecorder.isTypeSupported(t)) return t
+    }
+    return ''
+  }
+
+  async function toggleVideoRecording() {
+    const btn   = document.getElementById('video-record-btn')
+    const icon  = document.getElementById('video-record-icon')
+    const txt   = document.getElementById('video-record-text')
+    const prev  = document.getElementById('video-preview')
+
+    if (!isVideoRecording) {
+      try {
+        videoStream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: 'user' }, audio: true
+        })
+      } catch {
+        alert('Camera/microphone access denied. Please allow access, or upload a video instead.')
+        return
+      }
+
+      // Live preview (muted to avoid echo while recording)
+      prev.srcObject = videoStream
+      prev.muted = true
+      prev.removeAttribute('controls')
+      prev.style.display = 'block'
+      prev.play().catch(() => {})
+
+      const mime = pickVideoMime()
+      videoRecorder = mime ? new MediaRecorder(videoStream, { mimeType: mime }) : new MediaRecorder(videoStream)
+      videoChunks = []
+      recordedVideoBlob = null
+      videoRecorder.ondataavailable = e => { if (e.data.size > 0) videoChunks.push(e.data) }
+      videoRecorder.onstop = () => {
+        recordedVideoBlob = new Blob(videoChunks, { type: mime || 'video/webm' })
+        // Swap the live feed for a playable review
+        prev.srcObject = null
+        prev.muted = false
+        prev.setAttribute('controls', '')
+        prev.src = URL.createObjectURL(recordedVideoBlob)
+        // A recorded video replaces any uploaded file
+        document.getElementById('video-input').value = ''
+        document.getElementById('video-label').textContent = 'Tap to upload a video instead'
+        document.getElementById('video-upload-box').classList.remove('has-file')
+        btn.classList.remove('recording')
+        icon.textContent = '✅'
+        txt.textContent = 'Video recorded — tap to re-record'
+      }
+
+      videoRecorder.start()
+      isVideoRecording = true
+      btn.classList.add('recording')
+      icon.textContent = '⏹️'
+      txt.textContent = 'Recording... Tap to stop'
+    } else {
+      videoRecorder.stop()
+      videoStream.getTracks().forEach(t => t.stop())
+      isVideoRecording = false
+    }
+  }
+
+  // Uploading a file clears any live recording so we don't send both
+  function handleVideoFile() {
+    recordedVideoBlob = null
+    const prev = document.getElementById('video-preview')
+    prev.style.display = 'none'
+    prev.removeAttribute('src')
+    handleFileSelect('video-input', 'video-upload-box', 'video-label')
+  }
+
   // Collect device metadata silently
   function getDeviceInfo() {
     return {
@@ -421,8 +513,17 @@
 
     const photoFile = document.getElementById('photo-input').files[0]
     const videoFile = document.getElementById('video-input').files[0]
+
+    if (!recordedVideoBlob && !videoFile) {
+      alert('Please record a live video or upload one — it is required.')
+      btn.disabled = false
+      btn.textContent = 'Submit Registration'
+      return
+    }
+
     if (photoFile) formData.append('photo', photoFile)
-    if (videoFile) formData.append('video', videoFile)
+    if (recordedVideoBlob) formData.append('video', recordedVideoBlob, 'intro.webm')
+    else if (videoFile) formData.append('video', videoFile)
 
     if (audioChunks.length > 0) {
       const audioBlob = new Blob(audioChunks, { type: 'audio/webm' })
