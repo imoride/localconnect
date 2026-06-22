@@ -336,7 +336,9 @@
   })()
 
   // ── OTP-first gate: hide services/location/identity until phone is verified ──
-  const lockedSections = [...document.querySelectorAll('.card')].slice(1)
+  // Lock every card inside the form EXCEPT the personal-info card (name/phone/OTP).
+  const personalCard = document.querySelector('input[name=full_name]').closest('.card')
+  const lockedSections = [...document.querySelectorAll('#reg-form > .card')].filter(c => c !== personalCard)
   const lockHint = document.createElement('p')
   lockHint.id = 'lock-hint'
   lockHint.style.cssText = 'text-align:center; font-weight:600; color:#4361ee; background:#eef1ff; padding:14px; border-radius:10px; margin:16px 0;'
