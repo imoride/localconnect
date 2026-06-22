@@ -126,6 +126,8 @@ export default async function vendorRoutes(fastify) {
         video_url,
         voice_note_url,
         location: locationPoint,
+        latitude: latitude ? Number(latitude) : null,
+        longitude: longitude ? Number(longitude) : null,
         device_info: parsedDevice,
         registration_ip: req.ip,
         verified_badge: false,
@@ -142,7 +144,8 @@ export default async function vendorRoutes(fastify) {
     clearVerifiedPhone(formattedPhone)
     return reply.code(201).send({
       message: 'Registration successful! We will review your profile and activate it within 24 hours.',
-      vendor_id: vendor.id
+      vendor_id: vendor.id,
+      code: vendor.code
     })
   })
 

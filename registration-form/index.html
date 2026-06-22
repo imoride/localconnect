@@ -73,6 +73,7 @@
     <p>Thank you for registering. We will review your profile and activate it within <strong>24 hours</strong>.<br><br>
     You will receive a WhatsApp message on your registered number once your account is active.<br><br>
     Start receiving job requests as soon as you're approved!</p>
+    <p id="success-code" style="display:none;margin-top:8px;font-weight:600;color:#4361ee;"></p>
   </div>
 
   <form id="reg-form">
@@ -642,6 +643,12 @@
       })
 
       if (res.ok) {
+        const ok = await res.json().catch(() => ({}))
+        if (ok.code) {
+          const codeEl = document.getElementById('success-code')
+          codeEl.textContent = 'Your LocalConnect ID: ' + ok.code + ' — keep it safe.'
+          codeEl.style.display = 'block'
+        }
         document.getElementById('reg-form').style.display = 'none'
         document.getElementById('success-screen').style.display = 'block'
         window.scrollTo({ top: 0, behavior: 'smooth' })

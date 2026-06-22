@@ -216,6 +216,12 @@ export async function handleIncomingMessage(phone, msg) {
     return
   }
 
+  // Report a problem / complaint: REPORT <ID> <reason>
+  if (lower.startsWith('report')) {
+    await handleReport(phone, trimmed)
+    return
+  }
+
   switch (session.step) {
     case 'idle':
       await handleIdle(phone, lower, session)
@@ -583,7 +589,7 @@ async function handleVendorSelect(phone, rowId, session) {
 
   sessions.set(phone, {
     step: 'awaiting_description',
-    data: { ...session.data, selectedVendorId: vendor.id, selectedVendorName: vendor.full_name }
+    data: { ...session.data, selectedVendorId: vendor.id, selectedVendorName: vendor.full_name, selectedVendorDistance: vendor.distance_km }
   })
 
   await sendMessage(phone,
@@ -675,9 +681,6 @@ async function handleDescription(phone, text, session) {
     return
   }
 
-  // Lock the match to the vendor the buyer chose + create the job
-  await selectVendorForRequest(request.id, selectedVendorId, buyer.id)
-
   const { data: vendor } = await supabase
     .from('vendors')
     .select('*')
@@ -689,12 +692,22 @@ async function handleDescription(phone, text, session) {
     return
   }
 
-  // Tell the buyer how to pay and unlock the vendor's contact
-  await notifyBuyerVendorAccepted(buyer, vendor, request.id)
+  // Model: the chosen vendor must CONFIRM first, then the buyer pays.
+  const { data: log } = await supabase
+    .from('dispatch_log')
+    .insert({ request_id: request.id, vendor_id: vendor.id, distance_km: session.data.selectedVendorDistance || null })
+    .select()
+    .single()
 
-  // Give the vendor a heads-up (they don't accept/reject — the buyer chose them)
-  await sendMessage(vendor.phone,
-    `Good news ${vendor.full_name?.split(' ')[0] || ''}! A customer selected you for a *${serviceLabel}* job at *${locationText}*.\n\nThey will reach out to you shortly after paying the connection fee. Please keep your phone handy!`)
+  await sendButtons(vendor.phone,
+    `🔔 *New job request!*\n\nA customer needs a *${serviceLabel}* at *${locationText}*.\n📝 ${description || 'No extra details'}\n\nDo you accept this job?`,
+    [
+      { id: `yes ${log.id}`, title: '✅ Accept' },
+      { id: `no ${log.id}`,  title: '✕ Decline' }
+    ])
+
+  await sendMessage(phone,
+    `Request sent to *${selectedVendorName || vendor.full_name}*. ⏳\n\nWaiting for them to confirm — this usually takes a few minutes. We'll message you the moment they accept, then you pay the ₦${process.env.CONNECTION_FEE_NAIRA || 500} connection fee to get their contact.\n\nIf they don't respond, reply *MENU* to pick another vendor.`)
 }
 
 // ── VENDOR RESPONSE ───────────────────────────────────────────────────────────
@@ -729,7 +742,18 @@ async function handleVendorResponse(phone, response, dispatchLogId) {
       }
     } else {
       await sendMessage(phone,
-        `Okay, no problem. You have declined this job. We will find another vendor for the client.\n\nYou will be notified of the next available job near you.`)
+        `Okay, no problem — you have declined this job.\n\nYou will be notified of the next job near you.`)
+
+      // Let the buyer know so they can pick someone else (no charge yet)
+      const { data: request } = await supabase
+        .from('service_requests')
+        .select('buyers(*)')
+        .eq('id', log.request_id)
+        .single()
+      if (request?.buyers?.phone) {
+        await sendMessage(request.buyers.phone,
+          `Sorry, the vendor you picked is not available right now. Reply *MENU* to choose another vendor — you have not been charged.`)
+      }
     }
   } catch (err) {
     const known = ['Already responded', 'Dispatch log not found']
@@ -738,6 +762,42 @@ async function handleVendorResponse(phone, response, dispatchLogId) {
         ? `This job is no longer available — another vendor may have taken it, or it expired.`
         : `Something went wrong processing your response. Please try again or type *MENU* for help.`)
   }
+}
+
+// ── REPORT / COMPLAINT ────────────────────────────────────────────────────────
+function phoneVariants(p) {
+  const n = String(p).replace(/\D/g, '')
+  const out = new Set([n])
+  if (n.startsWith('234')) out.add('0' + n.slice(3))
+  if (n.startsWith('0'))   out.add('234' + n.slice(1))
+  return [...out]
+}
+
+async function handleReport(phone, text) {
+  const m = text.match(/^report\s+(LC\d+)\s*([\s\S]*)$/i)
+  if (!m) {
+    await sendMessage(phone,
+      `To report a problem, send:\n*REPORT <ID> <reason>*\n\nExample:\nREPORT LC00042 the vendor did not show up.\n\nThe ID is the LocalConnect code of the person (e.g. LC00042).`)
+    return
+  }
+  const againstCode = m[1].toUpperCase()
+  const reason = (m[2] || '').trim() || 'No reason given'
+
+  const variants = phoneVariants(phone)
+  let reporterCode = null
+  const { data: b } = await supabase.from('buyers').select('code').in('phone', variants).maybeSingle()
+  if (b?.code) reporterCode = b.code
+  else {
+    const { data: v } = await supabase.from('vendors').select('code').in('phone', variants).maybeSingle()
+    if (v?.code) reporterCode = v.code
+  }
+
+  await supabase.from('disputes').insert({
+    reporter_phone: phone, reporter_code: reporterCode, against_code: againstCode, reason, status: 'open'
+  })
+
+  await sendMessage(phone,
+    `✅ Thank you. Your report against *${againstCode}* has been logged and our team will review it.${reporterCode ? `\n\nYour ID is *${reporterCode}*.` : ''}`)
 }
 
 // ── JOB UPDATES ───────────────────────────────────────────────────────────────

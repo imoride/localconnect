@@ -1069,22 +1069,49 @@ async function viewVendor(id) {
   const { data: v } = await sb.from('vendors').select('*').eq('id', id).single()
   if (!v) return
 
+  const di = v.device_info || {}
+  const tick = ok => ok
+    ? `<span style="color:var(--green,#16a34a)">✓</span>`
+    : `<span style="color:var(--red,#ef4444)">✗</span>`
+  const mapsLink = (v.latitude && v.longitude)
+    ? `<a href="https://www.google.com/maps?q=${v.latitude},${v.longitude}" target="_blank" style="color:var(--accent)">📍 ${Number(v.latitude).toFixed(5)}, ${Number(v.longitude).toFixed(5)} (open map)</a>`
+    : `<span style="color:var(--muted)">No GPS captured</span>`
+
   document.getElementById('modal-body').innerHTML = `
     <div style="display:flex;align-items:center;gap:16px;margin-bottom:20px">
       ${v.photo_url ? `<img src="${v.photo_url}" class="modal-photo" alt="${v.full_name}">` : `<div class="modal-photo" style="display:flex;align-items:center;justify-content:center;font-size:1.8rem">👷</div>`}
       <div>
         <div style="font-size:1.1rem;font-weight:700">${v.full_name}</div>
-        <div style="font-family:'JetBrains Mono',monospace;font-size:.82rem;color:var(--accent);margin-top:4px">${v.phone}</div>
+        <div style="font-family:'JetBrains Mono',monospace;font-size:.82rem;color:var(--accent);margin-top:4px">${v.code || ''} · ${v.phone}</div>
         ${v.nin_verified ? `<span class="badge active" style="margin-top:6px;display:inline-flex">✓ NIN Verified</span>` : `<span class="badge pending" style="margin-top:6px;display:inline-flex">NIN Not Verified</span>`}
       </div>
     </div>
+
+    <div class="modal-field"><label>Verification checklist</label>
+      <p style="line-height:1.9">
+        ${tick(!!v.photo_url)} Passport photo &nbsp; ${tick(!!v.video_url)} Intro video &nbsp; ${tick(!!v.voice_note_url)} Voice note<br>
+        ${tick(!!v.latitude)} GPS location &nbsp; ${tick(!!v.phone_verified)} Phone verified &nbsp; ${tick(!!v.nin)} NIN provided
+      </p>
+    </div>
+
     <div class="modal-field"><label>Services</label><div class="vendor-services">${(v.services||[]).map(s=>`<span class="tag">${fmtService(s)}</span>`).join('')}</div></div>
     <div class="modal-field"><label>Location</label><p>${v.area||''}, ${v.city||''}, ${v.state||''}</p></div>
+    <div class="modal-field"><label>GPS pin</label><p>${mapsLink}</p></div>
     <div class="modal-field"><label>NIN</label><p class="mono">${v.nin || 'Not provided'}</p></div>
     <div class="modal-field"><label>Rating</label><p>${v.rating||0} ⭐ (${v.total_reviews||0} reviews, ${v.total_jobs||0} jobs)</p></div>
     <div class="modal-field"><label>Registered</label><p>${new Date(v.created_at).toLocaleString('en-NG')}</p></div>
+    ${v.photo_url ? `<div class="modal-field"><label>Passport photo (full)</label><a href="${v.photo_url}" target="_blank"><img src="${v.photo_url}" style="width:100%;border-radius:8px;margin-top:4px" alt="passport"></a></div>` : ''}
     ${v.video_url ? `<div class="modal-field"><label>Video Introduction</label><video controls style="width:100%;border-radius:8px;margin-top:4px" src="${v.video_url}"></video></div>` : ''}
     ${v.voice_note_url ? `<div class="modal-field"><label>Voice Note</label><audio controls style="width:100%;margin-top:4px" src="${v.voice_note_url}"></audio></div>` : ''}
+
+    <div class="modal-field"><label>Device & fraud signals</label>
+      <p style="font-size:.8rem;line-height:1.7">
+        IP: <span class="mono">${v.registration_ip || 'n/a'}</span><br>
+        Device: ${di.platform || 'n/a'} · ${di.screenWidth ? di.screenWidth + '×' + di.screenHeight : ''}<br>
+        Timezone: ${di.timezone || 'n/a'} · Lang: ${di.language || 'n/a'}<br>
+        <span style="color:var(--muted);word-break:break-all">${(di.userAgent || '').slice(0,120)}</span>
+      </p>
+    </div>
   `
 
   document.getElementById('modal-actions').innerHTML = v.is_active
