@@ -1,9 +1,26 @@
 import axios from 'axios'
 
+// Simple per-IP rate limiter: max 10 AI requests per 10 minutes per IP
+const aiRateMap = new Map()
+const AI_LIMIT = 10
+const AI_WINDOW_MS = 10 * 60 * 1000
+
+function checkAiRate(ip) {
+  const now = Date.now()
+  const state = aiRateMap.get(ip) || { count: 0, start: now }
+  if (now - state.start > AI_WINDOW_MS) { state.count = 0; state.start = now }
+  state.count += 1
+  aiRateMap.set(ip, state)
+  return state.count <= AI_LIMIT
+}
+
 // AI-assisted invoice/receipt note. Works without a key (returns a sensible
 // fallback); if ANTHROPIC_API_KEY is set, Claude writes a warmer, tailored note.
 export default async function invoiceRoutes(fastify) {
   fastify.post('/ai-note', async (req, reply) => {
+    if (!checkAiRate(req.ip)) {
+      return reply.code(429).send({ error: 'Too many requests. Please wait a moment.' })
+    }
     const { business, customer, type, items } = req.body || {}
     const fallback = `Thank you${customer ? ' ' + customer : ''} for your patronage. We appreciate your business and look forward to serving you again.`
 

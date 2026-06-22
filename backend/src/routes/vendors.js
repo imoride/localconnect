@@ -162,27 +162,19 @@ export default async function vendorRoutes(fastify) {
     return vendor
   })
 
-  // Toggle vendor availability (vendor marks themselves online/offline)
-  fastify.post('/:id/availability', async (req, reply) => {
+  // Toggle vendor availability — admin-only until proper vendor auth exists
+  fastify.post('/:id/availability', { preHandler: requireAdmin }, async (req, reply) => {
     const { available } = req.body
-    const { phone } = req.body // used to verify ownership
 
     const { data: vendor } = await supabase
       .from('vendors')
-      .select('id, phone')
-      .eq('id', req.params.id)
-      .single()
-
-    if (!vendor || vendor.phone !== phone) {
-      return reply.code(403).send({ error: 'Unauthorized' })
-    }
-
-    await supabase
-      .from('vendors')
       .update({ is_available: available })
       .eq('id', req.params.id)
+      .select('is_available')
+      .single()
 
-    return { message: `You are now ${available ? 'available' : 'unavailable'} for jobs.` }
+    if (!vendor) return reply.code(404).send({ error: 'Vendor not found' })
+    return { message: `Vendor is now ${available ? 'available' : 'unavailable'} for jobs.` }
   })
 
   // Admin: list all pending (unactivated) vendors for review

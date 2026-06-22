@@ -1,4 +1,4 @@
-import { sendMessage as sendWhatsApp } from '../bot/whatsapp.js'
+import { sendMessageOrThrow as sendWhatsApp } from '../bot/whatsapp.js'
 import { supabase } from '../db/supabase.js'
 
 // Simple in-memory OTP store — replace with Redis in production

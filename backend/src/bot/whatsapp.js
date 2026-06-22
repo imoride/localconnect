@@ -15,7 +15,7 @@ function headers() {
   }
 }
 
-async function post(payload) {
+async function post(payload, { rethrow = false } = {}) {
   try {
     await axios.post(
       `${GRAPH}/${process.env.WHATSAPP_PHONE_ID}/messages`,
@@ -24,7 +24,14 @@ async function post(payload) {
     )
   } catch (err) {
     console.error('WhatsApp API error:', err.response?.data || err.message)
+    if (rethrow) throw err
   }
+}
+
+// Like sendMessage but throws on delivery failure — used where callers need to
+// know the message actually went out (e.g. OTP delivery confirmation).
+export async function sendMessageOrThrow(phone, text) {
+  await post({ to: cleanPhone(phone), type: 'text', text: { body: text } }, { rethrow: true })
 }
 
 export async function sendMessage(phone, text) {
