@@ -5,13 +5,29 @@ import { supabase } from '../db/supabase.js'
 const otpStore = new Map()
 // Rate-limit state per phone number
 const rateState = new Map()
+// Phones that have passed OTP verification (phone -> expiry ms). Registration
+// requires an entry here, so a vendor cannot register an unverified number.
+const verifiedPhones = new Map()
+const VERIFIED_TTL_MS = 30 * 60 * 1000 // 30 minutes to finish the form after verifying
+
+// Called by the registration route to enforce "OTP first".
+export function isPhoneVerified(formatted) {
+  const exp = verifiedPhones.get(formatted)
+  if (!exp) return false
+  if (Date.now() > exp) { verifiedPhones.delete(formatted); return false }
+  return true
+}
+
+export function clearVerifiedPhone(formatted) {
+  verifiedPhones.delete(formatted)
+}
 
 const SEND_COOLDOWN_MS = 60 * 1000          // 1 message per minute per number
 const MAX_SENDS_PER_WINDOW = 5               // and at most 5 per...
 const RATE_WINDOW_MS = 60 * 60 * 1000        // ...rolling hour
 
 // Accept only valid Nigerian mobile numbers (234 + 10 digits, or 0 + 10 digits)
-function normalizeNgPhone(raw) {
+export function normalizeNgPhone(raw) {
   const cleaned = String(raw || '').replace(/\D/g, '')
   let formatted
   if (cleaned.startsWith('234') && cleaned.length === 13) formatted = cleaned
@@ -94,6 +110,7 @@ export default async function authRoutes(fastify) {
     }
 
     otpStore.delete(formatted)
+    verifiedPhones.set(formatted, Date.now() + VERIFIED_TTL_MS)
     return { success: true, verified: true }
   })
 }

@@ -1,4 +1,5 @@
 import { supabase } from '../db/supabase.js'
+import { isPhoneVerified, clearVerifiedPhone, normalizeNgPhone } from './auth.js'
 
 // Guard for admin-only endpoints. Requires an x-admin-key header matching
 // ADMIN_API_KEY. Fails closed if the key is not configured.
@@ -12,46 +13,121 @@ function requireAdmin(req, reply, done) {
   done()
 }
 
+const MIME_EXT = {
+  'image/jpeg': 'jpg', 'image/jpg': 'jpg', 'image/png': 'png', 'image/webp': 'webp',
+  'video/webm': 'webm', 'video/mp4': 'mp4', 'video/quicktime': 'mov',
+  'audio/webm': 'webm', 'audio/mpeg': 'mp3', 'audio/ogg': 'ogg', 'audio/mp4': 'm4a'
+}
+
+// Upload one media file to the public vendor-media bucket; returns its public URL.
+async function uploadMedia(folder, kind, file, fastify) {
+  if (!file || !file.buffer?.length) return null
+  const ext = MIME_EXT[file.mimetype] || (file.filename?.split('.').pop()) || 'bin'
+  const path = `${folder}/${kind}.${ext}`
+  const { error } = await supabase.storage
+    .from('vendor-media')
+    .upload(path, file.buffer, { contentType: file.mimetype, upsert: true })
+  if (error) { fastify.log.error(error); return null }
+  const { data } = supabase.storage.from('vendor-media').getPublicUrl(path)
+  return data?.publicUrl || null
+}
+
 export default async function vendorRoutes(fastify) {
-  // Register a new vendor (called from the registration web form)
+  // Public: the live service catalog, grouped by category (single source of truth
+  // for both the registration form and the WhatsApp bot).
+  fastify.get('/services', async (req, reply) => {
+    const { data } = await supabase
+      .from('service_types')
+      .select('name, display_name, category')
+      .eq('is_active', true)
+      .order('category', { ascending: true })
+      .order('display_name', { ascending: true })
+
+    const grouped = {}
+    for (const s of (data || [])) {
+      (grouped[s.category] ||= []).push({ key: s.name, label: s.display_name })
+    }
+    return Object.entries(grouped).map(([category, items]) => ({ category, items }))
+  })
+
+  // Register a new vendor (called from the registration web form as multipart/form-data)
   fastify.post('/register', async (req, reply) => {
-    const {
-      full_name, phone, services, area, city, state,
-      nin, latitude, longitude, device_info, registration_ip
-    } = req.body
-
-    if (!full_name || !phone || !services || !area) {
-      return reply.code(400).send({ error: 'Missing required fields' })
+    if (!req.isMultipart()) {
+      return reply.code(400).send({ error: 'Expected a multipart form submission' })
     }
 
-    // Check if phone already registered
+    const fields = {}
+    const services = []
+    const uploads = {}
+
+    try {
+      for await (const part of req.parts()) {
+        if (part.type === 'file') {
+          const buffer = await part.toBuffer()
+          if (buffer.length > 0) {
+            uploads[part.fieldname] = { buffer, mimetype: part.mimetype, filename: part.filename }
+          }
+        } else if (part.fieldname === 'services') {
+          services.push(part.value)
+        } else {
+          fields[part.fieldname] = part.value
+        }
+      }
+    } catch (err) {
+      fastify.log.error(err)
+      return reply.code(400).send({ error: 'Could not read the form. Each file must be under 50MB.' })
+    }
+
+    const { full_name, phone, area, city, state, nin, latitude, longitude, device_info, other_service } = fields
+    if (other_service) services.push(other_service)
+
+    if (!full_name || !phone || services.length === 0 || !area) {
+      return reply.code(400).send({ error: 'Please provide your name, phone, at least one service, and your area.' })
+    }
+
+    const formattedPhone = normalizeNgPhone(phone)
+    if (!formattedPhone) return reply.code(400).send({ error: 'Enter a valid Nigerian phone number' })
+
+    // OTP-first — the number must have passed verification before it can register
+    if (!isPhoneVerified(formattedPhone)) {
+      return reply.code(403).send({ error: 'Please verify your phone with the code we sent before registering.' })
+    }
+
     const { data: existing } = await supabase
-      .from('vendors')
-      .select('id')
-      .eq('phone', phone)
-      .single()
+      .from('vendors').select('id').eq('phone', formattedPhone).maybeSingle()
+    if (existing) return reply.code(409).send({ error: 'This phone number is already registered' })
 
-    if (existing) {
-      return reply.code(409).send({ error: 'This phone number is already registered' })
-    }
+    // Store the KYC media in the vendor-media bucket
+    const folder = `${formattedPhone}-${Date.now()}`
+    const [photo_url, video_url, voice_note_url] = await Promise.all([
+      uploadMedia(folder, 'photo', uploads.photo, fastify),
+      uploadMedia(folder, 'video', uploads.video, fastify),
+      uploadMedia(folder, 'voice', uploads.voice_note, fastify)
+    ])
 
-    const locationPoint = (latitude && longitude)
-      ? `POINT(${longitude} ${latitude})`
-      : null
+    let parsedDevice = null
+    try { parsedDevice = device_info ? JSON.parse(device_info) : null } catch {}
+
+    const locationPoint = (latitude && longitude) ? `POINT(${longitude} ${latitude})` : null
 
     const { data: vendor, error } = await supabase
       .from('vendors')
       .insert({
         full_name,
-        phone,
-        services: Array.isArray(services) ? services : [services],
+        phone: formattedPhone,
+        whatsapp_phone: formattedPhone,
+        phone_verified: true,
+        services,
         area,
         city: city || area,
         state: state || 'Abia',
         nin: nin || null,
+        photo_url,
+        video_url,
+        voice_note_url,
         location: locationPoint,
-        device_info: device_info || null,
-        registration_ip: registration_ip || req.ip,
+        device_info: parsedDevice,
+        registration_ip: req.ip,
         verified_badge: false,
         is_active: false // activated after manual review
       })
@@ -63,6 +139,7 @@ export default async function vendorRoutes(fastify) {
       return reply.code(500).send({ error: 'Registration failed. Please try again.' })
     }
 
+    clearVerifiedPhone(formattedPhone)
     return reply.code(201).send({
       message: 'Registration successful! We will review your profile and activate it within 24 hours.',
       vendor_id: vendor.id

@@ -89,9 +89,13 @@
         <button type="button" class="otp-btn" id="otp-btn" onclick="sendOTP()">Send OTP</button>
       </div>
 
-      <label id="otp-label" style="display:none">Enter OTP sent to your WhatsApp</label>
-      <input type="text" name="otp" placeholder="Enter 6-digit OTP" style="display:none" id="otp-input" maxlength="6">
-      <p class="note" id="otp-note" style="display:none">OTP sent! Check your WhatsApp.</p>
+      <label id="otp-label" style="display:none">Enter the 6-digit code we sent you</label>
+      <div class="otp-row" id="otp-verify-row" style="display:none">
+        <input type="text" name="otp" placeholder="Enter 6-digit code" id="otp-input" maxlength="6" inputmode="numeric">
+        <button type="button" class="otp-btn" id="verify-btn" onclick="verifyOTP()">Verify</button>
+      </div>
+      <p class="note" id="otp-note" style="display:none">Code sent! Enter it above and tap Verify.</p>
+      <p class="note" id="otp-verified-note" style="display:none; color:#16a34a; font-weight:600;">✅ Phone verified</p>
     </div>
 
     <div class="card">
@@ -188,7 +192,7 @@
       </p>
     </div>
 
-    <button type="submit" class="submit-btn" id="submit-btn">Submit Registration</button>
+    <button type="submit" class="submit-btn" id="submit-btn" disabled title="Verify your phone number first">Submit Registration</button>
 
   </form>
 </div>
@@ -272,38 +276,64 @@
   ]
 
   const grid = document.getElementById('services-grid')
+  const HEADER_CSS = 'grid-column: 1/-1; font-size: 0.78rem; font-weight: 700; color: #4361ee; text-transform: uppercase; letter-spacing: 0.05em; margin-top: 12px; padding: 4px 0; border-bottom: 1px solid #eef1ff;'
 
-  SERVICES.forEach(category => {
-    // Category header
-    const header = document.createElement('div')
-    header.style.cssText = 'grid-column: 1/-1; font-size: 0.78rem; font-weight: 700; color: #4361ee; text-transform: uppercase; letter-spacing: 0.05em; margin-top: 12px; padding: 4px 0; border-bottom: 1px solid #eef1ff;'
-    header.textContent = category.cat
-    grid.appendChild(header)
+  // Emoji for category headers coming from the live catalog (plain text)
+  const CAT_EMOJI = {
+    'Home & Repairs': '🏠', 'Cleaning & Domestic': '🧹', 'Fashion & Beauty': '💅',
+    'Events & Creative': '🎊', 'Tech & Digital': '📱', 'Education & Skills': '📚',
+    'Logistics & Transport': '🚛', 'Agriculture & Food': '🌾', 'Retail & Trading': '🛍️',
+    'Artisans & Auto': '🛠️', 'Business & Finance': '💼', 'Health & Wellness': '🩺',
+    'Environmental': '♻️', 'Other': '➕'
+  }
 
-    category.items.forEach(s => {
-      const div = document.createElement('label')
-      div.className = 'service-item'
-      div.innerHTML = `<input type="checkbox" name="services" value="${s.key}"> ${s.label}`
-      grid.appendChild(div)
+  function renderServices(list) {
+    grid.innerHTML = ''
+    list.forEach(category => {
+      const cat = category.cat || `${CAT_EMOJI[category.category] || ''} ${category.category}`.trim()
+      const header = document.createElement('div')
+      header.style.cssText = HEADER_CSS
+      header.textContent = cat
+      grid.appendChild(header)
+
+      category.items.forEach(s => {
+        const div = document.createElement('label')
+        div.className = 'service-item'
+        const cb = document.createElement('input')
+        cb.type = 'checkbox'; cb.name = 'services'; cb.value = s.key
+        div.appendChild(cb)
+        div.appendChild(document.createTextNode(' ' + s.label))
+        grid.appendChild(div)
+      })
     })
-  })
 
-  // "Other" option at the end
-  const otherHeader = document.createElement('div')
-  otherHeader.style.cssText = 'grid-column: 1/-1; font-size: 0.78rem; font-weight: 700; color: #4361ee; text-transform: uppercase; letter-spacing: 0.05em; margin-top: 12px; padding: 4px 0; border-bottom: 1px solid #eef1ff;'
-  otherHeader.textContent = '➕ Something Else?'
-  grid.appendChild(otherHeader)
+    // "Other" option at the end
+    const otherHeader = document.createElement('div')
+    otherHeader.style.cssText = HEADER_CSS
+    otherHeader.textContent = '➕ Something Else?'
+    grid.appendChild(otherHeader)
 
-  const otherWrapper = document.createElement('div')
-  otherWrapper.style.cssText = 'grid-column: 1/-1; margin-top: 4px;'
-  otherWrapper.innerHTML = `
-    <label class="service-item" style="width:100%">
-      <input type="checkbox" id="other-check" onchange="toggleOtherInput()"> ➕ Other (please specify)
-    </label>
-    <input type="text" id="other-input" name="other_service" placeholder="e.g. Fashion Photography, Sign Writing, Soap Making..."
-           style="display:none; margin-top:8px;" maxlength="100">
-  `
-  grid.appendChild(otherWrapper)
+    const otherWrapper = document.createElement('div')
+    otherWrapper.style.cssText = 'grid-column: 1/-1; margin-top: 4px;'
+    otherWrapper.innerHTML = `
+      <label class="service-item" style="width:100%">
+        <input type="checkbox" id="other-check" onchange="toggleOtherInput()"> ➕ Other (please specify)
+      </label>
+      <input type="text" id="other-input" name="other_service" placeholder="e.g. Soap Making, Sign Writing, Car Tracking..."
+             style="display:none; margin-top:8px;" maxlength="100">
+    `
+    grid.appendChild(otherWrapper)
+  }
+
+  // Render the built-in list immediately, then upgrade to the live catalog
+  renderServices(SERVICES)
+  ;(async () => {
+    try {
+      const res = await fetch(`${API_BASE}/api/vendors/services`)
+      const data = await res.json()
+      if (Array.isArray(data) && data.length) renderServices(data)
+    } catch { /* keep the built-in list */ }
+  })()
 
   function toggleOtherInput() {
     const cb = document.getElementById('other-check')
@@ -313,6 +343,8 @@
   }
 
   let otpSent = false
+  let phoneVerified = false
+  let verifiedPhoneValue = ''
   let mediaRecorder = null
   let audioChunks = []
   let isRecording = false
@@ -339,16 +371,61 @@
         body: JSON.stringify({ phone })
       })
       document.getElementById('otp-label').style.display = 'block'
-      document.getElementById('otp-input').style.display = 'block'
+      document.getElementById('otp-verify-row').style.display = 'flex'
       document.getElementById('otp-note').style.display = 'block'
-      btn.textContent = 'Resend OTP'
+      btn.textContent = 'Resend code'
       btn.disabled = false
       otpSent = true
     } catch {
       btn.textContent = 'Send OTP'
       btn.disabled = false
-      alert('Failed to send OTP. Please try again.')
+      alert('Failed to send code. Please try again.')
     }
+  }
+
+  async function verifyOTP() {
+    const phone = document.getElementById('phone-input').value
+    const otp = document.getElementById('otp-input').value.trim()
+    if (!otp || otp.length < 4) { alert('Enter the code we sent you.'); return }
+
+    const vbtn = document.getElementById('verify-btn')
+    vbtn.disabled = true
+    vbtn.textContent = 'Checking...'
+    try {
+      const res = await fetch(`${API_BASE}/api/auth/verify-otp`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phone, otp })
+      })
+      const data = await res.json().catch(() => ({}))
+      if (res.ok && data.verified) {
+        phoneVerified = true
+        verifiedPhoneValue = phone
+        document.getElementById('otp-verify-row').style.display = 'none'
+        document.getElementById('otp-note').style.display = 'none'
+        document.getElementById('otp-label').style.display = 'none'
+        document.getElementById('otp-verified-note').style.display = 'block'
+        document.getElementById('phone-input').readOnly = true
+        document.getElementById('otp-btn').style.display = 'none'
+        updateSubmitState()
+      } else {
+        vbtn.disabled = false
+        vbtn.textContent = 'Verify'
+        alert(data.error || 'Invalid code. Please try again.')
+      }
+    } catch {
+      vbtn.disabled = false
+      vbtn.textContent = 'Verify'
+      alert('Could not verify the code. Please try again.')
+    }
+  }
+
+  // Keep the submit button disabled until the phone is verified
+  function updateSubmitState() {
+    const sb = document.getElementById('submit-btn')
+    if (!sb) return
+    sb.disabled = !phoneVerified
+    sb.title = phoneVerified ? '' : 'Verify your phone number first'
   }
 
   function getLocation() {
@@ -486,6 +563,14 @@
   document.getElementById('reg-form').addEventListener('submit', async (e) => {
     e.preventDefault()
     const btn = document.getElementById('submit-btn')
+
+    // OTP-first: do not allow submission until the phone is verified
+    const currentPhone = document.getElementById('phone-input').value
+    if (!phoneVerified || currentPhone !== verifiedPhoneValue) {
+      alert('Please verify your WhatsApp phone number with the code first.')
+      return
+    }
+
     btn.disabled = true
     btn.textContent = 'Submitting...'
 
