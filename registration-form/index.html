@@ -335,6 +335,21 @@
     } catch { /* keep the built-in list */ }
   })()
 
+  // ── OTP-first gate: hide services/location/identity until phone is verified ──
+  const lockedSections = [...document.querySelectorAll('.card')].slice(1)
+  const lockHint = document.createElement('p')
+  lockHint.id = 'lock-hint'
+  lockHint.style.cssText = 'text-align:center; font-weight:600; color:#4361ee; background:#eef1ff; padding:14px; border-radius:10px; margin:16px 0;'
+  lockHint.textContent = '👆 Enter your name, then verify your WhatsApp number to unlock the rest of the form.'
+  if (lockedSections[0]) lockedSections[0].parentNode.insertBefore(lockHint, lockedSections[0])
+
+  function setFormLocked(locked) {
+    lockedSections.forEach(c => { c.style.display = locked ? 'none' : 'block' })
+    const sb = document.getElementById('submit-btn'); if (sb) sb.style.display = locked ? 'none' : 'block'
+    lockHint.style.display = locked ? 'block' : 'none'
+  }
+  setFormLocked(true)
+
   function toggleOtherInput() {
     const cb = document.getElementById('other-check')
     const input = document.getElementById('other-input')
@@ -357,6 +372,8 @@
   let recordedVideoBlob = null
 
   async function sendOTP() {
+    const name = document.querySelector('input[name=full_name]').value.trim()
+    if (!name) { alert('Please enter your full name first.'); return }
     const phone = document.getElementById('phone-input').value
     if (!phone || phone.length < 10) { alert('Please enter a valid phone number'); return }
 
@@ -407,6 +424,7 @@
         document.getElementById('otp-verified-note').style.display = 'block'
         document.getElementById('phone-input').readOnly = true
         document.getElementById('otp-btn').style.display = 'none'
+        setFormLocked(false)
         updateSubmitState()
       } else {
         vbtn.disabled = false

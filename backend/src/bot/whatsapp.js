@@ -48,6 +48,20 @@ export async function sendButtons(phone, text, buttons) {
   })
 }
 
+// Shows a native WhatsApp "Send location" button — the user taps it and WhatsApp
+// opens the location picker directly (no need to find the attachment icon).
+export async function sendLocationRequest(phone, text) {
+  await post({
+    to: cleanPhone(phone),
+    type: 'interactive',
+    interactive: {
+      type: 'location_request_message',
+      body: { text },
+      action: { name: 'send_location' }
+    }
+  })
+}
+
 export async function sendList(phone, bodyText, buttonLabel, sections) {
   await post({
     to: cleanPhone(phone),

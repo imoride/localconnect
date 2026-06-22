@@ -1,5 +1,5 @@
 import { supabase } from '../db/supabase.js'
-import { sendMessage, sendButtons, sendList } from './whatsapp.js'
+import { sendMessage, sendButtons, sendList, sendLocationRequest } from './whatsapp.js'
 import { vendorResponds, getNearbyVendorsByCoords, selectVendorForRequest } from '../services/matching.js'
 import { notifyBuyerVendorAccepted } from '../services/notification.js'
 import { handleRating } from './rating.js'
@@ -258,30 +258,15 @@ export async function handleIncomingMessage(phone, msg) {
 
 // ── IDLE / WELCOME ─────────────────────────────────────────────────────────────
 async function handleIdle(phone, text, session) {
-  const isGreeting = ['hi','hello','hey','start','menu','help','0'].includes(text)
-  const wantsService  = ['1','find','need','looking'].some(k => text.includes(k))
-  const wantsRegister = ['2','register','vendor','join'].some(k => text.includes(k))
-
-  if (isGreeting || (!wantsService && !wantsRegister)) {
-    await sendButtons(phone,
-      'Welcome to *LocalConnect*!\n\nFind trusted local service providers near you — fast and verified.\n\nWhat would you like to do?',
-      [
-        { id: 'find_service',  title: 'Find a Service' },
-        { id: 'be_a_vendor',   title: 'Register as Vendor' },
-        { id: 'help_info',     title: 'Help / About' },
-      ]
-    )
-    sessions.set(phone, { step: 'idle' })
-    return
-  }
-
-  if (wantsService || text === 'find_service') {
+  // Handle explicit button taps / clear intents FIRST so they aren't swallowed
+  // by the welcome fallback.
+  if (text === 'find_service' || ['1','find','need','looking'].some(k => text.includes(k))) {
     await renderCategories(phone, 0)
     sessions.set(phone, { step: 'selecting_category', data: {}, pager: { kind: 'category', page: 0 } })
     return
   }
 
-  if (wantsRegister || text === 'be_a_vendor') {
+  if (text === 'be_a_vendor' || ['2','register','vendor','join'].some(k => text.includes(k))) {
     await sendMessage(phone,
       `To register as a vendor, fill in this short form — takes 3 minutes:\n\n👉 ${REG_URL}\n\nYou will need:\n• Your passport photo\n• A short 30-second video introduction\n• Your service area / town\n\nOnce submitted, we review and activate your profile within *24 hours*. You will be notified on WhatsApp.`)
     return
@@ -289,9 +274,20 @@ async function handleIdle(phone, text, session) {
 
   if (text === 'help_info' || text.includes('help') || text.includes('about')) {
     await sendMessage(phone,
-      `*About LocalConnect*\n\nWe connect people who need local services with verified nearby vendors.\n\n*How it works:*\n1. Tell us what you need\n2. Pick your state & area\n3. We find the nearest available vendor\n4. Pay a small connection fee (₦${process.env.CONNECTION_FEE_NAIRA || 500})\n5. Get the vendor's contact directly\n\n*Services:* Home repairs, cleaning, events, fashion, tech, transport, health, food & more.\n\n*Safety:* All vendors are registered with photo, video ID and phone verification.\n\nType *MENU* anytime to restart.`)
+      `*About LocalConnect*\n\nWe connect people who need local services with verified nearby vendors.\n\n*How it works:*\n1. Tell us what you need\n2. Pick your state & area\n3. We show available vendors nearest to you\n4. You pick one and pay a small connection fee (₦${process.env.CONNECTION_FEE_NAIRA || 500})\n5. Get the vendor's contact directly\n\n*Services:* Home repairs, cleaning, events, fashion, retail, tech, transport, health, food & more.\n\n*Safety:* All vendors are registered with photo, video ID and phone verification.\n\nType *MENU* anytime to restart.`)
     return
   }
+
+  // Anything else → welcome menu
+  await sendButtons(phone,
+    'Welcome to *LocalConnect*!\n\nFind trusted local service providers near you — fast and verified.\n\nWhat would you like to do?',
+    [
+      { id: 'find_service',  title: 'Find a Service' },
+      { id: 'be_a_vendor',   title: 'Register as Vendor' },
+      { id: 'help_info',     title: 'Help / About' },
+    ]
+  )
+  sessions.set(phone, { step: 'idle' })
 }
 
 // ── PAGINATED LIST HELPERS ──────────────────────────────────────────────────────
@@ -445,7 +441,7 @@ async function handleConfirmLocation(phone, rowId, session) {
 
   if (rowId === 'loc_gps') {
     sessions.set(phone, { ...session, step: 'awaiting_location', data: { ...session.data, state: buyer.state, lga: buyer.lga } })
-    await sendMessage(phone, `📍 Please share your *live location* now.\n\nTap the attachment icon (📎) → *Location* → Send your current location.`)
+    await sendLocationRequest(phone, '📍 Tap the button below to share your current location — it helps us find the closest vendors to you.')
     return
   }
 
@@ -499,8 +495,8 @@ async function handleLgaSelect(phone, rowId, session) {
 
   // LGA chosen — offer optional GPS pin for precise matching
   sessions.set(phone, { ...session, step: 'awaiting_location', data: { ...session.data, lga: rowId } })
-  await sendMessage(phone,
-    `Great — *${rowId}, ${stateTitle(state)}*.\n\nFor the most accurate match, share your *live location* pin now (tap 📎 → Location).\n\nOr reply *SKIP* to continue with ${rowId}.`)
+  await sendLocationRequest(phone,
+    `Great — *${rowId}, ${stateTitle(state)}*.\n\nFor the most accurate match, tap the button below to share your location.\n\nOr reply *SKIP* to continue with ${rowId}.`)
 }
 
 async function handleAreaText(phone, text, session) {
@@ -509,8 +505,8 @@ async function handleAreaText(phone, text, session) {
     return
   }
   sessions.set(phone, { ...session, step: 'awaiting_location', data: { ...session.data, lga: text, area: text } })
-  await sendMessage(phone,
-    `Got it — *${text}*.\n\nShare your *live location* pin for the most accurate match (tap 📎 → Location), or reply *SKIP* to continue.`)
+  await sendLocationRequest(phone,
+    `Got it — *${text}*.\n\nTap the button below to share your location for the most accurate match, or reply *SKIP* to continue.`)
 }
 
 // ── LOCATION (GPS pin or SKIP) ───────────────────────────────────────────────────
