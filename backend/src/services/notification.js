@@ -83,6 +83,8 @@ ${vendor.whatsapp_phone ? `💬 WhatsApp: ${vendor.whatsapp_phone}` : ''}
 
 Please reach out to them directly to discuss the job details and agree on a price.
 
+⚠️ Can't reach an agreement? Reply *SWITCH* within *15 minutes* to pick another vendor at *no extra charge*. After that the connection is locked.
+
 Once the job is done, come back and rate your experience. This helps other people on the platform. 🙏`
 
   await sendWhatsAppToVendor(buyer.phone, message)

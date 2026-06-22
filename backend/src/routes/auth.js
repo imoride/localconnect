@@ -81,8 +81,12 @@ export default async function authRoutes(fastify) {
       })
       return { success: true, message: 'OTP sent' }
     } catch (err) {
-      fastify.log.error(err)
-      return reply.code(500).send({ error: 'Failed to send OTP' })
+      const detail = err.response?.data || err.message
+      fastify.log.error({ termii: detail }, 'Termii send-otp failed')
+      return reply.code(500).send({
+        error: 'We could not send the code right now. Please try again shortly.',
+        detail: typeof detail === 'string' ? detail : (detail?.message || 'sms_provider_error')
+      })
     }
   })
 

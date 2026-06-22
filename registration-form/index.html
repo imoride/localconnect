@@ -385,11 +385,18 @@
     btn.textContent = 'Sending...'
 
     try {
-      await fetch(`${API_BASE}/api/auth/send-otp`, {
+      const res = await fetch(`${API_BASE}/api/auth/send-otp`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ phone })
       })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        btn.textContent = otpSent ? 'Resend code' : 'Send OTP'
+        btn.disabled = false
+        alert(data.error || 'Could not send the code. Please try again.')
+        return
+      }
       document.getElementById('otp-label').style.display = 'block'
       document.getElementById('otp-verify-row').style.display = 'flex'
       document.getElementById('otp-note').style.display = 'block'
@@ -397,9 +404,9 @@
       btn.disabled = false
       otpSent = true
     } catch {
-      btn.textContent = 'Send OTP'
+      btn.textContent = otpSent ? 'Resend code' : 'Send OTP'
       btn.disabled = false
-      alert('Failed to send code. Please try again.')
+      alert('Network error sending the code. Please check your connection and try again.')
     }
   }
 

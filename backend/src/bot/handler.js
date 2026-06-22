@@ -1,7 +1,7 @@
 import { supabase } from '../db/supabase.js'
 import { sendMessage, sendButtons, sendList, sendLocationRequest } from './whatsapp.js'
 import { vendorResponds, getNearbyVendorsByCoords, selectVendorForRequest } from '../services/matching.js'
-import { notifyBuyerVendorAccepted } from '../services/notification.js'
+import { notifyBuyerVendorAccepted, sendVendorContactToBuyer } from '../services/notification.js'
 import { handleRating } from './rating.js'
 import { isAdmin, handleAdminCommand } from './admin.js'
 import { STATES, STATE_CENTERS, LGAS_BY_STATE, stateTitle } from '../data/nigeria.js'
@@ -219,6 +219,12 @@ export async function handleIncomingMessage(phone, msg) {
   // Report a problem / complaint: REPORT <ID> <reason>
   if (lower.startsWith('report')) {
     await handleReport(phone, trimmed)
+    return
+  }
+
+  // Switch vendor within the paid 15-minute grace window
+  if (lower === 'switch') {
+    await handleSwitch(phone, session)
     return
   }
 
@@ -587,6 +593,16 @@ async function handleVendorSelect(phone, rowId, session) {
     return
   }
 
+  // SWITCH flow — already paid; re-dispatch to the newly chosen vendor, no description, no charge
+  if (session.data.switching) {
+    sessions.set(phone, { step: 'idle', data: { lastOrder: session.data.lastOrder } })
+    await dispatchToChosenVendor(phone, vendor, session.data.switchRequestId, {
+      serviceLabel: session.data.serviceLabel, locationText: session.data.locationText,
+      description: null, distance: vendor.distance_km, alreadyPaid: true
+    })
+    return
+  }
+
   sessions.set(phone, {
     step: 'awaiting_description',
     data: { ...session.data, selectedVendorId: vendor.id, selectedVendorName: vendor.full_name, selectedVendorDistance: vendor.distance_km }
@@ -692,10 +708,28 @@ async function handleDescription(phone, text, session) {
     return
   }
 
-  // Model: the chosen vendor must CONFIRM first, then the buyer pays.
+  // Remember this order so a later SWITCH can reuse the candidate list
+  const lastOrder = {
+    requestId: request.id,
+    candidates: session.data.candidates,
+    serviceLabel, locationText, matchedVendorId: vendor.id
+  }
+  sessions.set(phone, { step: 'idle', data: { lastOrder } })
+
+  // The chosen vendor must CONFIRM first; the buyer pays after the vendor accepts.
+  await dispatchToChosenVendor(phone, vendor, request.id, {
+    serviceLabel, locationText, description,
+    distance: session.data.selectedVendorDistance, alreadyPaid: false
+  })
+}
+
+// Create a dispatch_log for the chosen vendor, ask them to Accept/Decline, and
+// tell the buyer we're waiting. Used by both new orders and the SWITCH flow.
+async function dispatchToChosenVendor(buyerPhone, vendor, requestId, ctx) {
+  const { serviceLabel, locationText, description, distance, alreadyPaid } = ctx
   const { data: log } = await supabase
     .from('dispatch_log')
-    .insert({ request_id: request.id, vendor_id: vendor.id, distance_km: session.data.selectedVendorDistance || null })
+    .insert({ request_id: requestId, vendor_id: vendor.id, distance_km: distance || null })
     .select()
     .single()
 
@@ -706,8 +740,48 @@ async function handleDescription(phone, text, session) {
       { id: `no ${log.id}`,  title: '✕ Decline' }
     ])
 
-  await sendMessage(phone,
-    `Request sent to *${selectedVendorName || vendor.full_name}*. ⏳\n\nWaiting for them to confirm — this usually takes a few minutes. We'll message you the moment they accept, then you pay the ₦${process.env.CONNECTION_FEE_NAIRA || 500} connection fee to get their contact.\n\nIf they don't respond, reply *MENU* to pick another vendor.`)
+  const tail = alreadyPaid
+    ? `Once they accept, you'll get their contact at *no extra charge*.`
+    : `Once they accept, you pay the ₦${process.env.CONNECTION_FEE_NAIRA || 500} connection fee to get their contact.`
+  await sendMessage(buyerPhone,
+    `Request sent to *${vendor.full_name}*. ⏳\n\nWaiting for them to confirm. ${tail}\n\nIf they don't respond, reply *MENU* to pick another vendor.`)
+}
+
+// SWITCH — within the paid 15-minute window, let the buyer pick another vendor free.
+async function handleSwitch(phone, session) {
+  const lastOrder = session.data?.lastOrder
+  const buyer = await getOrCreateBuyer(phone)
+
+  const { data: job } = await supabase
+    .from('jobs')
+    .select('id, request_id, vendor_id, dispute_deadline')
+    .eq('buyer_id', buyer.id)
+    .order('created_at', { ascending: false })
+    .limit(1)
+    .maybeSingle()
+
+  if (!job || !job.dispute_deadline || new Date(job.dispute_deadline) < new Date()) {
+    await sendMessage(phone, `You don't have an active switch window. The free 15-minute window to change vendor either hasn't started (pay first) or has closed.`)
+    return
+  }
+  if (!lastOrder || lastOrder.requestId !== job.request_id || !(lastOrder.candidates || []).length) {
+    await sendMessage(phone, `I can't reload your vendor list automatically. Reply *MENU* to search again — you won't be charged again within your window.`)
+    return
+  }
+
+  const candidates = lastOrder.candidates.filter(v => v.id !== job.vendor_id)
+  if (!candidates.length) {
+    await sendMessage(phone, `There are no other vendors from your earlier list. Reply *MENU* to search again.`)
+    return
+  }
+
+  const data = {
+    candidates, serviceLabel: lastOrder.serviceLabel, locationText: lastOrder.locationText,
+    switching: true, switchRequestId: job.request_id, lastOrder
+  }
+  sessions.set(phone, { step: 'selecting_vendor', data, pager: { kind: 'vendor', page: 0 } })
+  await sendMessage(phone, `Okay — pick another vendor for the same job. No extra charge.`)
+  await renderVendors(phone, { data }, 0)
 }
 
 // ── VENDOR RESPONSE ───────────────────────────────────────────────────────────
@@ -734,11 +808,20 @@ async function handleVendorResponse(phone, response, dispatchLogId) {
         .eq('id', log.request_id)
         .single()
 
-      await sendMessage(phone,
-        `Job accepted!\n\nThe buyer has been notified. They will pay a small connection fee and then receive your contact directly.\n\nPlease wait — they should reach out to you soon.\n\nWhen you get to the job location, send:\n*ARRIVED ${log.request_id}*\n\nWhen done, send:\n*DONE ${log.request_id}*`)
+      const jobInstructions = `\n\nWhen you get to the job location, send:\n*ARRIVED ${log.request_id}*\n\nWhen done, send:\n*DONE ${log.request_id}*`
 
-      if (request) {
-        await notifyBuyerVendorAccepted(request.buyers, vendor, log.request_id)
+      if (request?.connection_fee_paid) {
+        // Switch scenario — the buyer already paid; hand over the job and contact now
+        await supabase.from('jobs').update({ vendor_id: vendor.id }).eq('request_id', log.request_id)
+        await sendMessage(phone,
+          `Job accepted! The customer has already paid the connection fee, so you are now connected.${jobInstructions}`)
+        if (request.buyers) await sendVendorContactToBuyer(request.buyers, vendor)
+      } else {
+        await sendMessage(phone,
+          `Job accepted!\n\nThe buyer has been notified. They will pay a small connection fee and then receive your contact directly.\n\nPlease wait — they should reach out to you soon.${jobInstructions}`)
+        if (request) {
+          await notifyBuyerVendorAccepted(request.buyers, vendor, log.request_id)
+        }
       }
     } else {
       await sendMessage(phone,

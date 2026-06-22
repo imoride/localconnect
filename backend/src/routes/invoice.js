@@ -1,0 +1,33 @@
+import axios from 'axios'
+
+// AI-assisted invoice/receipt note. Works without a key (returns a sensible
+// fallback); if ANTHROPIC_API_KEY is set, Claude writes a warmer, tailored note.
+export default async function invoiceRoutes(fastify) {
+  fastify.post('/ai-note', async (req, reply) => {
+    const { business, customer, type, items } = req.body || {}
+    const fallback = `Thank you${customer ? ' ' + customer : ''} for your patronage. We appreciate your business and look forward to serving you again.`
+
+    const key = process.env.ANTHROPIC_API_KEY
+    if (!key) return { note: fallback }
+
+    try {
+      const summary = (items || []).map(i => `${i.qty} x ${i.desc} @ ₦${i.price}`).join('; ')
+      const { data } = await axios.post('https://api.anthropic.com/v1/messages', {
+        model: 'claude-haiku-4-5-20251001',
+        max_tokens: 150,
+        messages: [{
+          role: 'user',
+          content: `Write a short, warm, professional ${type === 'RECEIPT' ? 'payment receipt' : 'invoice'} note (max 2 sentences, under 40 words, no greeting line, no signature) for a Nigerian small business "${business || 'our business'}" to customer "${customer || 'the customer'}". Services: ${summary || 'general services'}. Return only the note text.`
+        }]
+      }, {
+        headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
+        timeout: 15000
+      })
+      const note = data?.content?.[0]?.text?.trim()
+      return { note: note || fallback }
+    } catch (err) {
+      fastify.log.error(err.response?.data || err.message)
+      return { note: fallback }
+    }
+  })
+}

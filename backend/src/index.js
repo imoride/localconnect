@@ -6,6 +6,7 @@ import { handleIncomingMessage } from './bot/handler.js'
 import vendorRoutes from './routes/vendors.js'
 import paymentRoutes from './routes/payments.js'
 import authRoutes from './routes/auth.js'
+import invoiceRoutes from './routes/invoice.js'
 
 const app = Fastify({ logger: true })
 
@@ -40,6 +41,7 @@ await app.register(multipart, { limits: { fileSize: 50 * 1024 * 1024 } })
 app.register(vendorRoutes,  { prefix: '/api/vendors' })
 app.register(paymentRoutes, { prefix: '/api/payments' })
 app.register(authRoutes,    { prefix: '/api/auth' })
+app.register(invoiceRoutes, { prefix: '/api/invoice' })
 
 app.get('/health', async () => ({
   status: 'ok',
