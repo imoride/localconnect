@@ -75,9 +75,13 @@ app.post('/webhook', {
         const value = change.value
         if (!value?.messages?.length) continue
 
-        for (const msg of value.messages) {
+        // Extract the sender's WhatsApp display name (contacts array mirrors messages array)
+        const contacts = value.contacts || []
+        for (let i = 0; i < value.messages.length; i++) {
+          const msg = value.messages[i]
+          const displayName = contacts[i]?.profile?.name || contacts[0]?.profile?.name || null
           // Run without awaiting so Meta gets a fast 200 response
-          handleIncomingMessage(msg.from, msg).catch(err =>
+          handleIncomingMessage(msg.from, msg, displayName).catch(err =>
             console.error('Handler error:', err.message)
           )
         }

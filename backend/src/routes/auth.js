@@ -1,4 +1,4 @@
-import axios from 'axios'
+import { sendMessage as sendWhatsApp } from '../bot/whatsapp.js'
 import { supabase } from '../db/supabase.js'
 
 // Simple in-memory OTP store — replace with Redis in production
@@ -71,21 +71,16 @@ export default async function authRoutes(fastify) {
     otpStore.set(formatted, { otp, expiresAt, attempts: 0 })
 
     try {
-      await axios.post('https://api.ng.termii.com/api/sms/send', {
-        to: formatted,
-        from: process.env.TERMII_SENDER_ID,
-        sms: `Your LocalConnect verification code is: ${otp}. Valid for 10 minutes. Do not share this code.`,
-        type: 'plain',
-        api_key: process.env.TERMII_API_KEY,
-        channel: 'generic'
-      })
-      return { success: true, message: 'OTP sent' }
+      // Deliver the code over WhatsApp (no SMS / Termii needed)
+      await sendWhatsApp(formatted,
+        `Your *LocalConnect* verification code is: *${otp}*\n\nIt expires in 10 minutes. Do not share this code with anyone.`)
+      return { success: true, message: 'OTP sent to your WhatsApp' }
     } catch (err) {
       const detail = err.response?.data || err.message
-      fastify.log.error({ termii: detail }, 'Termii send-otp failed')
+      fastify.log.error({ whatsapp: detail }, 'WhatsApp send-otp failed')
       return reply.code(500).send({
-        error: 'We could not send the code right now. Please try again shortly.',
-        detail: typeof detail === 'string' ? detail : (detail?.message || 'sms_provider_error')
+        error: 'We could not send the code to your WhatsApp. If you have never chatted our bot, send "hi" to our WhatsApp number first, then tap Resend.',
+        detail: typeof detail === 'string' ? detail : JSON.stringify(detail)
       })
     }
   })

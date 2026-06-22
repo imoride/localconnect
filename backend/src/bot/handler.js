@@ -161,7 +161,7 @@ const SERVICES_BY_CATEGORY = {
 }
 
 // ── MAIN ENTRY POINT ──────────────────────────────────────────────────────────
-export async function handleIncomingMessage(phone, msg) {
+export async function handleIncomingMessage(phone, msg, displayName) {
   // Extract text from Meta message types
   let text = ''
   if (msg.type === 'text') {
@@ -176,12 +176,15 @@ export async function handleIncomingMessage(phone, msg) {
 
   const trimmed = text.trim()
   const lower = trimmed.toLowerCase()
-  const session = sessions.get(phone) || { step: 'idle' }
+  const existing = sessions.get(phone) || { step: 'idle' }
+  // Persist the WhatsApp display name across the session once we have it
+  const name = displayName || existing.name || null
+  const session = { ...existing, name }
 
   // Global escape — restart from anywhere
   if (['menu', 'cancel', 'restart'].includes(lower)) {
-    sessions.set(phone, { step: 'idle' })
-    await handleIdle(phone, 'menu', { step: 'idle' })
+    sessions.set(phone, { step: 'idle', name })
+    await handleIdle(phone, 'menu', { step: 'idle', name })
     return
   }
 
@@ -291,15 +294,16 @@ async function handleIdle(phone, text, session) {
   }
 
   // Anything else → welcome menu
+  const greeting = session.name ? `Hi *${session.name}*! ` : ''
   await sendButtons(phone,
-    'Welcome to *LocalConnect*!\n\nFind trusted local service providers near you — fast and verified.\n\nWhat would you like to do?',
+    `${greeting}Welcome to *LocalConnect*!\n\nFind trusted local service providers near you — fast and verified.\n\nWhat would you like to do?`,
     [
       { id: 'find_service',  title: 'Find a Service' },
       { id: 'be_a_vendor',   title: 'Register as Vendor' },
       { id: 'help_info',     title: 'Help / About' },
     ]
   )
-  sessions.set(phone, { step: 'idle' })
+  sessions.set(phone, { step: 'idle', name: session.name })
 }
 
 // ── PAGINATED LIST HELPERS ──────────────────────────────────────────────────────
