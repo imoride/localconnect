@@ -81,8 +81,15 @@ export default async function vendorRoutes(fastify) {
     const { full_name, phone, area, city, state, nin, latitude, longitude, device_info, other_service } = fields
     if (other_service) services.push(other_service)
 
-    if (!full_name || !phone || services.length === 0 || !area) {
-      return reply.code(400).send({ error: 'Please provide your name, phone, at least one service, and your area.' })
+    // All of these are mandatory (NIN stays optional). Reject incomplete
+    // registrations server-side too, so the form can't be bypassed.
+    if (!full_name || !phone || services.length === 0 || !area || !city || !state) {
+      return reply.code(400).send({ error: 'Please provide your name, phone, at least one service, area, city and state.' })
+    }
+    if (!uploads.photo) return reply.code(400).send({ error: 'A passport photograph is required.' })
+    if (!uploads.video) return reply.code(400).send({ error: 'A short video introduction is required.' })
+    if (!latitude || !longitude) {
+      return reply.code(400).send({ error: 'Your GPS location is required so we can match you with nearby customers.' })
     }
 
     const formattedPhone = normalizeNgPhone(phone)
