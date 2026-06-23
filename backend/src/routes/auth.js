@@ -1,4 +1,4 @@
-import { sendMessageOrThrow as sendWhatsApp } from '../bot/whatsapp.js'
+import { sendMessageOrThrow as sendWhatsApp, sendOtpTemplate } from '../bot/whatsapp.js'
 import { supabase } from '../db/supabase.js'
 
 // Simple in-memory OTP store — replace with Redis in production
@@ -70,14 +70,29 @@ export default async function authRoutes(fastify) {
 
     otpStore.set(formatted, { otp, expiresAt, attempts: 0 })
 
+    // Deliver the code over WhatsApp. A template is REQUIRED to message someone
+    // who has not chatted us in the last 24h (plain text would be silently
+    // dropped by Meta). We try the approved template first, then fall back to
+    // plain text for users who already have an open conversation window.
+    const plainText = `Your *LocalConnect* verification code is: *${otp}*\n\nIt expires in 10 minutes. Do not share this code with anyone.`
+    let templateErr = null
+
+    if (process.env.WHATSAPP_OTP_TEMPLATE) {
+      try {
+        await sendOtpTemplate(formatted, otp)
+        return { success: true, message: 'OTP sent to your WhatsApp' }
+      } catch (err) {
+        templateErr = err.response?.data || err.message
+        fastify.log.warn({ whatsapp: templateErr }, 'OTP template send failed, trying plain text')
+      }
+    }
+
     try {
-      // Deliver the code over WhatsApp (no SMS / Termii needed)
-      await sendWhatsApp(formatted,
-        `Your *LocalConnect* verification code is: *${otp}*\n\nIt expires in 10 minutes. Do not share this code with anyone.`)
+      await sendWhatsApp(formatted, plainText)
       return { success: true, message: 'OTP sent to your WhatsApp' }
     } catch (err) {
       const detail = err.response?.data || err.message
-      fastify.log.error({ whatsapp: detail }, 'WhatsApp send-otp failed')
+      fastify.log.error({ whatsapp: detail, templateErr }, 'WhatsApp send-otp failed')
       return reply.code(500).send({
         error: 'We could not send the code to your WhatsApp. If you have never chatted our bot, send "hi" to our WhatsApp number first, then tap Resend.',
         detail: typeof detail === 'string' ? detail : JSON.stringify(detail)

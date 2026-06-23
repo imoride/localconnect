@@ -185,7 +185,9 @@ export default async function vendorRoutes(fastify) {
       .eq('is_active', false)
       .order('created_at', { ascending: false })
 
-    return data || []
+    // Exclude rejected vendors (filter in JS so this is safe even before the
+    // is_rejected column migration has been applied).
+    return (data || []).filter(v => !v.is_rejected)
   })
 
   // Admin: activate a vendor after review

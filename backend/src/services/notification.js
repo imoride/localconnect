@@ -7,11 +7,13 @@ export async function notifyVendor(vendor, request, dispatchLogId) {
   const message = buildVendorMessage(vendor, request, dispatchLogId)
   const phone = vendor.whatsapp_phone || vendor.phone
 
-  // Send both WhatsApp (via bot) and SMS in parallel
-  await Promise.allSettled([
-    sendWhatsAppToVendor(phone, message),
-    sendSMS(vendor.phone, message)
-  ])
+  const tasks = [sendWhatsAppToVendor(phone, message)]
+  // SMS is an optional secondary channel — only attempt it when Termii is
+  // actually configured (otherwise it just fails silently and wastes time).
+  if (process.env.TERMII_API_KEY && process.env.ENABLE_SMS === '1') {
+    tasks.push(sendSMS(vendor.phone, message))
+  }
+  await Promise.allSettled(tasks)
 }
 
 function buildVendorMessage(vendor, request, dispatchLogId) {
@@ -112,7 +114,7 @@ async function sendSMS(phone, message) {
 }
 
 function buildPaymentLink(buyer, jobId) {
-  return `${process.env.APP_URL}/pay?job=${jobId}&phone=${buyer.phone}`
+  return `${process.env.APP_URL}/api/payments/pay?job=${jobId}&phone=${buyer.phone}`
 }
 
 function formatPhoneForWhatsApp(phone) {

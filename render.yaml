@@ -24,6 +24,13 @@ services:
         sync: false
       - key: TERMII_SENDER_ID
         value: LocalCnnct
+      - key: ENABLE_SMS
+        value: "0"
+      # WhatsApp OTP delivery — name of your approved Meta authentication template
+      - key: WHATSAPP_OTP_TEMPLATE
+        value: otp_verification
+      - key: WHATSAPP_TEMPLATE_LANG
+        value: en_US
       - key: PAYSTACK_SECRET_KEY
         sync: false
       - key: PAYSTACK_PUBLIC_KEY

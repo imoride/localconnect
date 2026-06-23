@@ -28,12 +28,15 @@ export async function handleAdminCommand(phone, text) {
   }
 
   if (lower === 'admin pending') {
-    const { data } = await supabase
+    const { data: rows } = await supabase
       .from('vendors')
-      .select('id, full_name, phone, services, city, created_at')
+      .select('id, full_name, phone, services, city, created_at, is_rejected')
       .eq('is_active', false)
       .order('created_at', { ascending: false })
-      .limit(10)
+      .limit(20)
+
+    // Exclude rejected vendors in JS (safe before the is_rejected migration).
+    const data = (rows || []).filter(v => !v.is_rejected).slice(0, 10)
 
     if (!data?.length) {
       await sendMessage(phone, `No pending vendors to review.`)
@@ -89,8 +92,16 @@ export async function handleAdminCommand(phone, text) {
       return true
     }
 
-    await supabase.from('vendors').delete().eq('id', vendorId)
-    await sendMessage(phone, `${vendor.full_name} has been rejected and removed.`)
+    // Soft-delete — keep the row, photo, video and voice note as evidence for
+    // fraud investigations. Never hard-delete (we need it to catch scammers).
+    const { error: rejErr } = await supabase.from('vendors')
+      .update({ is_active: false, is_rejected: true, rejected_at: new Date().toISOString() })
+      .eq('id', vendorId)
+    // Fallback if the is_rejected migration hasn't run yet — at least deactivate.
+    if (rejErr) {
+      await supabase.from('vendors').update({ is_active: false }).eq('id', vendorId)
+    }
+    await sendMessage(phone, `${vendor.full_name} has been rejected. Their record and media are kept for investigation.`)
 
     await sendMessage(vendor.phone,
       `Hi ${vendor.full_name.split(' ')[0]},\n\nUnfortunately your LocalConnect vendor application was not approved at this time.\n\nThis may be due to incomplete information or unclear photos/video.\n\nYou can re-apply with better photos and a clearer video introduction:\n${process.env.APP_URL?.replace('api', 'registration') || 'https://localconnect-registration.onrender.com'}`)

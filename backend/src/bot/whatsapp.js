@@ -34,6 +34,36 @@ export async function sendMessageOrThrow(phone, text) {
   await post({ to: cleanPhone(phone), type: 'text', text: { body: text } }, { rethrow: true })
 }
 
+// Send a pre-approved WhatsApp message template. Required to start a NEW
+// conversation (i.e. when the user has not messaged us in the last 24h) —
+// plain text only works inside an open 24-hour customer-service window.
+export async function sendTemplate(phone, name, languageCode, components) {
+  await post({
+    to: cleanPhone(phone),
+    type: 'template',
+    template: { name, language: { code: languageCode }, components }
+  }, { rethrow: true })
+}
+
+// Send an OTP using a Meta "authentication" category template. Meta approves
+// these within minutes. The same code is passed to the body and to the
+// one-tap "copy code" button (set WHATSAPP_OTP_NO_BUTTON=1 if your template
+// has no button).
+export async function sendOtpTemplate(phone, otp) {
+  const name = process.env.WHATSAPP_OTP_TEMPLATE || 'otp_verification'
+  const lang = process.env.WHATSAPP_TEMPLATE_LANG || 'en_US'
+  const components = [
+    { type: 'body', parameters: [{ type: 'text', text: String(otp) }] }
+  ]
+  if (process.env.WHATSAPP_OTP_NO_BUTTON !== '1') {
+    components.push({
+      type: 'button', sub_type: 'url', index: '0',
+      parameters: [{ type: 'text', text: String(otp) }]
+    })
+  }
+  await sendTemplate(phone, name, lang, components)
+}
+
 export async function sendMessage(phone, text) {
   await post({ to: cleanPhone(phone), type: 'text', text: { body: text } })
 }
