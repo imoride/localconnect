@@ -99,6 +99,15 @@ export async function sendLocationRequest(phone, text) {
   })
 }
 
+// Send a downloadable file (e.g. a receipt PDF) as a WhatsApp document.
+export async function sendDocument(phone, link, filename, caption) {
+  await post({
+    to: cleanPhone(phone),
+    type: 'document',
+    document: { link, filename, ...(caption ? { caption } : {}) }
+  })
+}
+
 export async function sendList(phone, bodyText, buttonLabel, sections) {
   await post({
     to: cleanPhone(phone),

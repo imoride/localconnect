@@ -89,7 +89,7 @@ export default async function vendorRoutes(fastify) {
     if (!formattedPhone) return reply.code(400).send({ error: 'Enter a valid Nigerian phone number' })
 
     // OTP-first — the number must have passed verification before it can register
-    if (!isPhoneVerified(formattedPhone)) {
+    if (!(await isPhoneVerified(formattedPhone))) {
       return reply.code(403).send({ error: 'Please verify your phone with the code we sent before registering.' })
     }
 
@@ -141,7 +141,7 @@ export default async function vendorRoutes(fastify) {
       return reply.code(500).send({ error: 'Registration failed. Please try again.' })
     }
 
-    clearVerifiedPhone(formattedPhone)
+    await clearVerifiedPhone(formattedPhone)
     return reply.code(201).send({
       message: 'Registration successful! We will review your profile and activate it within 24 hours.',
       vendor_id: vendor.id,

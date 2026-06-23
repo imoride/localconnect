@@ -1,30 +1,33 @@
 import { sendMessageOrThrow as sendWhatsApp, sendOtpTemplate } from '../bot/whatsapp.js'
 import { supabase } from '../db/supabase.js'
 
-// Simple in-memory OTP store — replace with Redis in production
-const otpStore = new Map()
-// Rate-limit state per phone number
-const rateState = new Map()
-// Phones that have passed OTP verification (phone -> expiry ms). Registration
-// requires an entry here, so a vendor cannot register an unverified number.
-const verifiedPhones = new Map()
+// OTP codes and "verified" status live in the phone_verifications table so a
+// server restart never loses a vendor who is partway through registration.
 const VERIFIED_TTL_MS = 30 * 60 * 1000 // 30 minutes to finish the form after verifying
+const OTP_TTL_MS = 10 * 60 * 1000
 
-// Called by the registration route to enforce "OTP first".
-export function isPhoneVerified(formatted) {
-  const exp = verifiedPhones.get(formatted)
-  if (!exp) return false
-  if (Date.now() > exp) { verifiedPhones.delete(formatted); return false }
-  return true
-}
-
-export function clearVerifiedPhone(formatted) {
-  verifiedPhones.delete(formatted)
-}
-
+// Rate-limit state stays in memory — if it resets on restart the only effect is
+// a user could request one more code, which is harmless.
+const rateState = new Map()
 const SEND_COOLDOWN_MS = 60 * 1000          // 1 message per minute per number
 const MAX_SENDS_PER_WINDOW = 5               // and at most 5 per...
 const RATE_WINDOW_MS = 60 * 60 * 1000        // ...rolling hour
+
+// Called by the registration route to enforce "OTP first".
+export async function isPhoneVerified(formatted) {
+  const { data } = await supabase
+    .from('phone_verifications')
+    .select('verified_until')
+    .eq('phone', formatted)
+    .maybeSingle()
+  if (!data?.verified_until) return false
+  return new Date(data.verified_until).getTime() > Date.now()
+}
+
+export async function clearVerifiedPhone(formatted) {
+  await supabase.from('phone_verifications')
+    .update({ verified_until: null }).eq('phone', formatted)
+}
 
 // Accept only valid Nigerian mobile numbers (234 + 10 digits, or 0 + 10 digits)
 export function normalizeNgPhone(raw) {
@@ -43,7 +46,7 @@ export function normalizeNgPhone(raw) {
 }
 
 export default async function authRoutes(fastify) {
-  // Send OTP to vendor's phone via Termii
+  // Send OTP to the vendor's WhatsApp
   fastify.post('/send-otp', async (req, reply) => {
     const { phone } = req.body
     if (!phone) return reply.code(400).send({ error: 'Phone number required' })
@@ -51,7 +54,7 @@ export default async function authRoutes(fastify) {
     const formatted = normalizeNgPhone(phone)
     if (!formatted) return reply.code(400).send({ error: 'Enter a valid Nigerian phone number' })
 
-    // Rate limiting — block bursts and SMS-bombing of arbitrary numbers
+    // Rate limiting — block bursts and bombing of arbitrary numbers
     const now = Date.now()
     const state = rateState.get(formatted) || { last: 0, count: 0, windowStart: now }
     if (now - state.windowStart > RATE_WINDOW_MS) { state.count = 0; state.windowStart = now }
@@ -66,9 +69,12 @@ export default async function authRoutes(fastify) {
     rateState.set(formatted, state)
 
     const otp = Math.floor(100000 + Math.random() * 900000).toString()
-    const expiresAt = Date.now() + 10 * 60 * 1000 // 10 minutes
+    const otpExpiresAt = new Date(now + OTP_TTL_MS).toISOString()
 
-    otpStore.set(formatted, { otp, expiresAt, attempts: 0 })
+    // Persist the code (keep any existing verified_until untouched)
+    await supabase.from('phone_verifications').upsert({
+      phone: formatted, otp, otp_expires_at: otpExpiresAt, attempts: 0, updated_at: new Date().toISOString()
+    }, { onConflict: 'phone' })
 
     // Deliver the code over WhatsApp. A template is REQUIRED to message someone
     // who has not chatted us in the last 24h (plain text would be silently
@@ -106,25 +112,33 @@ export default async function authRoutes(fastify) {
     const formatted = normalizeNgPhone(phone)
     if (!formatted || !otp) return reply.code(400).send({ error: 'Phone and code required' })
 
-    const record = otpStore.get(formatted)
-    if (!record) return reply.code(400).send({ error: 'OTP not found. Please request a new one.' })
-    if (Date.now() > record.expiresAt) {
-      otpStore.delete(formatted)
+    const { data: record } = await supabase
+      .from('phone_verifications')
+      .select('otp, otp_expires_at, attempts')
+      .eq('phone', formatted)
+      .maybeSingle()
+
+    if (!record?.otp) return reply.code(400).send({ error: 'OTP not found. Please request a new one.' })
+    if (new Date(record.otp_expires_at).getTime() < Date.now()) {
+      await supabase.from('phone_verifications').update({ otp: null }).eq('phone', formatted)
       return reply.code(400).send({ error: 'OTP expired. Please request a new one.' })
     }
     // Brute-force guard — lock after 5 wrong attempts
-    if (record.attempts >= 5) {
-      otpStore.delete(formatted)
+    if ((record.attempts || 0) >= 5) {
+      await supabase.from('phone_verifications').update({ otp: null }).eq('phone', formatted)
       return reply.code(429).send({ error: 'Too many attempts. Please request a new code.' })
     }
     if (record.otp !== otp.toString()) {
-      record.attempts += 1
-      otpStore.set(formatted, record)
+      await supabase.from('phone_verifications')
+        .update({ attempts: (record.attempts || 0) + 1 }).eq('phone', formatted)
       return reply.code(400).send({ error: 'Invalid OTP' })
     }
 
-    otpStore.delete(formatted)
-    verifiedPhones.set(formatted, Date.now() + VERIFIED_TTL_MS)
+    // Success — clear the code and open the verified window
+    await supabase.from('phone_verifications').update({
+      otp: null,
+      verified_until: new Date(Date.now() + VERIFIED_TTL_MS).toISOString()
+    }).eq('phone', formatted)
     return { success: true, verified: true }
   })
 }

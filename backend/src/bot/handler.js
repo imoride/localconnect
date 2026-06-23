@@ -4,6 +4,7 @@ import { vendorResponds, getNearbyVendorsByCoords, selectVendorForRequest } from
 import { notifyBuyerVendorAccepted, sendVendorContactToBuyer } from '../services/notification.js'
 import { handleRating } from './rating.js'
 import { isAdmin, handleAdminCommand } from './admin.js'
+import { startReceiptFlow, handleReceiptCustomer, handleReceiptItems, handleReceiptDiscount, handleReceiptType } from './receipt.js'
 import { STATES, STATE_CENTERS, LGAS_BY_STATE, stateTitle } from '../data/nigeria.js'
 
 const sessions = new Map()
@@ -231,7 +232,25 @@ export async function handleIncomingMessage(phone, msg, displayName) {
     return
   }
 
+  // Start the receipt / invoice maker (vendors issuing receipts to customers)
+  if (lower === 'receipt' || lower === 'invoice' || lower === 'receipts') {
+    await startReceiptFlow(phone, sessions, lower === 'invoice' ? 'INVOICE' : 'RECEIPT')
+    return
+  }
+
   switch (session.step) {
+    case 'receipt_customer':
+      await handleReceiptCustomer(phone, trimmed, session, sessions)
+      break
+    case 'receipt_items':
+      await handleReceiptItems(phone, trimmed, session, sessions)
+      break
+    case 'receipt_discount':
+      await handleReceiptDiscount(phone, trimmed, session, sessions)
+      break
+    case 'receipt_type':
+      await handleReceiptType(phone, trimmed, session, sessions)
+      break
     case 'idle':
       await handleIdle(phone, lower, session)
       break
@@ -931,7 +950,7 @@ async function handleJobUpdate(phone, text) {
     }
 
     await sendMessage(phone,
-      `Job marked as completed!\n\nThe buyer will now be asked to rate their experience. Thank you for using LocalConnect!`)
+      `Job marked as completed!\n\n🧾 Did the customer pay you? Issue them a receipt now — type *RECEIPT* and I'll create a professional one you can send them. It also keeps a record of the transaction.\n\nThe buyer will now be asked to rate their experience. Thank you for using LocalConnect!`)
 
     // Ask the buyer to rate
     const { data: buyer } = await supabase.from('buyers').select('*').eq('id', job.buyer_id).single()

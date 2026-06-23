@@ -264,9 +264,16 @@
       <button class="nav-item" onclick="showPage('buyers',this)">
         <span class="icon">👥</span> Buyers
       </button>
+      <button class="nav-item" onclick="showPage('disputes',this)">
+        <span class="icon">🚩</span> Complaints
+        <span class="nav-badge" id="disputes-badge" style="display:none">0</span>
+      </button>
       <div class="nav-section">Finance</div>
       <button class="nav-item" onclick="showPage('payments',this)">
         <span class="icon">💳</span> Payments
+      </button>
+      <button class="nav-item" onclick="showPage('receipts',this)">
+        <span class="icon">🧾</span> Receipts
       </button>
     </nav>
     <div class="sidebar-bottom">
@@ -487,6 +494,52 @@
         </div>
       </div>
 
+      <!-- COMPLAINTS PAGE -->
+      <div class="page" id="page-disputes">
+        <div class="search-bar">
+          <input class="search-input" id="dispute-search" placeholder="Search by code, phone, reason..." oninput="filterDisputes()">
+          <select class="filter-select" id="dispute-status-filter" onchange="filterDisputes()">
+            <option value="">All</option>
+            <option value="open">Open</option>
+            <option value="reviewing">Reviewing</option>
+            <option value="resolved">Resolved</option>
+          </select>
+        </div>
+        <div class="table-card">
+          <table>
+            <thead><tr><th>Against</th><th>Reporter</th><th>Reason</th><th>Status</th><th>Filed</th><th>Actions</th></tr></thead>
+            <tbody id="disputes-tbody"><tr><td colspan="6"><div class="loading"><div class="spinner"></div>Loading...</div></td></tr></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- RECEIPTS PAGE -->
+      <div class="page" id="page-receipts">
+        <div class="analytics-stats">
+          <div class="a-stat">
+            <div class="a-stat-val" id="r-count">—</div>
+            <div class="a-stat-label">Receipts Issued</div>
+          </div>
+          <div class="a-stat">
+            <div class="a-stat-val" id="r-volume">—</div>
+            <div class="a-stat-label">Total Transaction Value</div>
+          </div>
+          <div class="a-stat">
+            <div class="a-stat-val" id="r-vendors">—</div>
+            <div class="a-stat-label">Vendors Issuing</div>
+          </div>
+        </div>
+        <div class="search-bar">
+          <input class="search-input" id="receipt-search" placeholder="Search by receipt no, vendor, customer..." oninput="filterReceipts()">
+        </div>
+        <div class="table-card">
+          <table>
+            <thead><tr><th>Receipt No</th><th>Vendor</th><th>Customer</th><th>Type</th><th>Total</th><th>Date</th><th>PDF</th></tr></thead>
+            <tbody id="receipts-tbody"><tr><td colspan="7"><div class="loading"><div class="spinner"></div>Loading...</div></td></tr></tbody>
+          </table>
+        </div>
+      </div>
+
     </div>
   </main>
 </div>
@@ -580,6 +633,15 @@ function setupRealtime() {
       if (currentPage === 'payments') loadPayments()
       if (currentPage === 'dashboard') { loadDashPayments(); loadStats() }
       if (currentPage === 'analytics') loadAnalytics()
+    })
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'disputes' }, payload => {
+      flashLive('New complaint filed')
+      refreshDisputeBadge()
+      if (currentPage === 'disputes') loadDisputes()
+    })
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'receipts' }, payload => {
+      flashLive('Receipt issued')
+      if (currentPage === 'receipts') loadReceipts()
     })
     .subscribe(status => {
       const dot   = document.getElementById('live-dot')
@@ -703,7 +765,9 @@ function showPage(name, btn) {
     requests:  ['Service Requests', 'Live and historical service requests'],
     jobs:      ['Jobs', 'All matched and completed jobs'],
     buyers:    ['Buyers', 'People using the platform'],
+    disputes:  ['Complaints', 'Reports filed against vendors and buyers'],
     payments:  ['Payments', 'Connection fee payments'],
+    receipts:  ['Receipts', 'Transactions vendors recorded through the system'],
   }
   document.getElementById('topbar-title').textContent = titles[name]?.[0] || name
   document.getElementById('topbar-sub').textContent   = titles[name]?.[1] || ''
@@ -711,7 +775,7 @@ function showPage(name, btn) {
 }
 
 function loadCurrentPage() {
-  const map = { dashboard: loadDashboard, analytics: loadAnalytics, pending: loadPending, vendors: loadVendors, requests: loadRequests, jobs: loadJobs, buyers: loadBuyers, payments: loadPayments }
+  const map = { dashboard: loadDashboard, analytics: loadAnalytics, pending: loadPending, vendors: loadVendors, requests: loadRequests, jobs: loadJobs, buyers: loadBuyers, payments: loadPayments, disputes: loadDisputes, receipts: loadReceipts }
   map[currentPage]?.()
 }
 
@@ -742,6 +806,7 @@ async function loadDashboard() {
   loadDashPending()
   loadDashRequests()
   loadDashPayments()
+  refreshDisputeBadge()
 }
 
 async function loadDashPending() {
@@ -1036,6 +1101,92 @@ async function loadPayments() {
     <td style="font-weight:700">₦${((p.amount||0)/100).toLocaleString()}</td>
     <td><span class="badge ${p.paystack_status==='success'?'active':'pending'}">${p.paystack_status||'pending'}</span></td>
     <td style="font-size:.78rem;color:var(--muted)">${p.paid_at ? new Date(p.paid_at).toLocaleDateString('en-NG') : '—'}</td>
+  </tr>`).join('')
+}
+
+// ── COMPLAINTS / DISPUTES ─────────────────────────────────────────────────────
+let allDisputes = []
+async function loadDisputes() {
+  const { data } = await sb.from('disputes').select('*').order('created_at', { ascending: false }).limit(100)
+  allDisputes = data || []
+  refreshDisputeBadge()
+  renderDisputes(allDisputes)
+}
+
+async function refreshDisputeBadge() {
+  const { count } = await sb.from('disputes').select('id', { count: 'exact', head: true }).eq('status', 'open')
+  const badge = document.getElementById('disputes-badge')
+  if (!badge) return
+  badge.textContent = count || 0
+  badge.style.display = count > 0 ? 'inline-block' : 'none'
+}
+
+function filterDisputes() {
+  const q  = document.getElementById('dispute-search').value.toLowerCase()
+  const st = document.getElementById('dispute-status-filter').value
+  renderDisputes(allDisputes.filter(d =>
+    (!q || (d.against_code||'').toLowerCase().includes(q) || (d.reporter_code||'').toLowerCase().includes(q) || (d.reporter_phone||'').includes(q) || (d.reason||'').toLowerCase().includes(q)) &&
+    (!st || (d.status||'open') === st)
+  ))
+}
+
+function renderDisputes(data) {
+  const tbody = document.getElementById('disputes-tbody')
+  if (!data.length) { tbody.innerHTML = `<tr><td colspan="6"><div class="empty"><div class="icon">✅</div><p>No complaints filed</p></div></td></tr>`; return }
+  const badgeClass = s => s === 'resolved' ? 'completed' : s === 'reviewing' ? 'pending' : 'rejected'
+  tbody.innerHTML = data.map(d => `<tr>
+    <td><span class="mono" style="font-family:'JetBrains Mono',monospace;color:var(--accent);font-weight:700">${d.against_code || '—'}</span></td>
+    <td><div>${d.reporter_code || '—'}</div><div class="vendor-phone">${d.reporter_phone || ''}</div></td>
+    <td style="max-width:280px;font-size:.82rem">${(d.reason || '').replace(/</g,'&lt;')}</td>
+    <td><span class="badge ${badgeClass(d.status||'open')}">${d.status || 'open'}</span></td>
+    <td style="font-size:.78rem;color:var(--muted);font-family:'JetBrains Mono',monospace">${timeAgo(d.created_at)}</td>
+    <td><div class="action-row">
+      ${d.status !== 'reviewing' && d.status !== 'resolved' ? `<button class="btn-view" onclick="setDisputeStatus('${d.id}','reviewing')">Review</button>` : ''}
+      ${d.status !== 'resolved' ? `<button class="btn-approve" onclick="setDisputeStatus('${d.id}','resolved')">Resolve</button>` : `<button class="btn-reject" onclick="setDisputeStatus('${d.id}','open')">Reopen</button>`}
+    </div></td>
+  </tr>`).join('')
+}
+
+async function setDisputeStatus(id, status) {
+  const patch = { status }
+  if (status === 'resolved') patch.resolved_at = new Date().toISOString()
+  if (status === 'open') patch.resolved_at = null
+  await sb.from('disputes').update(patch).eq('id', id)
+  showToast(`Complaint marked ${status}`, status === 'resolved' ? 'success' : 'info')
+  loadDisputes()
+}
+
+// ── RECEIPTS (transaction tracking) ─────────────────────────────────────────────
+let allReceipts = []
+async function loadReceipts() {
+  const { data } = await sb.from('receipts').select('*').order('created_at', { ascending: false }).limit(200)
+  allReceipts = data || []
+  const volume = allReceipts.reduce((s, r) => s + Number(r.total || 0), 0)
+  const vendors = new Set(allReceipts.map(r => r.vendor_id).filter(Boolean)).size
+  document.getElementById('r-count').textContent = allReceipts.length
+  document.getElementById('r-volume').textContent = '₦' + volume.toLocaleString('en-NG')
+  document.getElementById('r-vendors').textContent = vendors
+  renderReceipts(allReceipts)
+}
+
+function filterReceipts() {
+  const q = document.getElementById('receipt-search').value.toLowerCase()
+  renderReceipts(allReceipts.filter(r =>
+    !q || (r.receipt_no||'').toLowerCase().includes(q) || (r.vendor_name||'').toLowerCase().includes(q) || (r.customer_name||'').toLowerCase().includes(q)
+  ))
+}
+
+function renderReceipts(data) {
+  const tbody = document.getElementById('receipts-tbody')
+  if (!data.length) { tbody.innerHTML = `<tr><td colspan="7"><div class="empty"><div class="icon">🧾</div><p>No receipts issued yet</p></div></td></tr>`; return }
+  tbody.innerHTML = data.map(r => `<tr>
+    <td style="font-family:'JetBrains Mono',monospace;font-size:.78rem;color:var(--accent)">${r.receipt_no}</td>
+    <td><div class="vendor-name">${r.vendor_name || '—'}</div><div class="vendor-phone">${r.vendor_phone || ''}</div></td>
+    <td>${r.customer_name || '—'}</td>
+    <td><span class="badge ${r.doc_type === 'INVOICE' ? 'pending' : 'completed'}">${r.doc_type || 'RECEIPT'}</span></td>
+    <td style="font-weight:700">₦${Number(r.total||0).toLocaleString('en-NG')}</td>
+    <td style="font-size:.78rem;color:var(--muted)">${timeAgo(r.created_at)}</td>
+    <td>${r.pdf_url ? `<a class="btn-view" href="${r.pdf_url}" target="_blank">PDF</a>` : '—'}</td>
   </tr>`).join('')
 }
 

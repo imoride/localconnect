@@ -73,7 +73,7 @@ export async function handleAdminCommand(phone, text) {
     await sendMessage(phone, `${vendor.full_name} has been activated and can now receive jobs.`)
 
     await sendMessage(vendor.phone,
-      `Congratulations *${vendor.full_name}*!\n\nYour LocalConnect vendor profile has been *approved and activated*.\n\nYou will now start receiving job notifications when clients near you need your services.\n\nMake sure your WhatsApp notifications are on!\n\nWelcome to LocalConnect!`)
+      `Congratulations *${vendor.full_name}*!\n\nYour LocalConnect vendor profile has been *approved and activated*.\n\nYou will now start receiving job notifications when clients near you need your services.\n\n🧾 *Tip:* After any job, type *RECEIPT* to instantly create a professional receipt for your customer.\n\nMake sure your WhatsApp notifications are on!\n\nWelcome to LocalConnect!`)
     return true
   }
 
