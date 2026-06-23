@@ -149,10 +149,12 @@
       </div>
 
       <label style="margin-top:14px">Short Video Introduction <span class="required">*</span></label>
-      <p class="note">30–60 seconds. Say your name, what you do, and your area.</p>
+      <p class="note">30–60 seconds. Hold your phone steady, keep your face inside the frame, and say your name, what you do, and your area.</p>
 
-      <!-- Live in-browser recording -->
-      <video id="video-preview" playsinline style="display:none; width:100%; border-radius:12px; background:#000; margin-bottom:8px;"></video>
+      <!-- Live in-browser recording. Fixed 3:4 portrait box + object-fit:cover so
+           the feed is never stretched/"bent" and the layout doesn't jump. -->
+      <video id="video-preview" playsinline muted
+        style="display:none; width:100%; max-width:340px; aspect-ratio:3/4; object-fit:cover; margin:0 auto 8px; border-radius:12px; background:#000;"></video>
       <button type="button" class="record-btn" id="video-record-btn" onclick="toggleVideoRecording()">
         <span id="video-record-icon">🎥</span>
         <span id="video-record-text">Tap to record live video</span>
@@ -518,17 +520,26 @@
 
     if (!isVideoRecording) {
       try {
+        // Front camera, portrait-friendly resolution so faces are framed and
+        // the feed isn't a tiny/odd shape on phones.
         videoStream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: 'user' }, audio: true
+          video: {
+            facingMode: 'user',
+            width:  { ideal: 720 },
+            height: { ideal: 960 },
+            frameRate: { ideal: 30 }
+          },
+          audio: true
         })
       } catch {
         alert('Camera/microphone access denied. Please allow access, or upload a video instead.')
         return
       }
 
-      // Live preview (muted to avoid echo while recording)
+      // Live preview (muted to avoid echo; mirrored so it feels natural like a selfie)
       prev.srcObject = videoStream
       prev.muted = true
+      prev.style.transform = 'scaleX(-1)'
       prev.removeAttribute('controls')
       prev.style.display = 'block'
       prev.play().catch(() => {})
@@ -540,9 +551,10 @@
       videoRecorder.ondataavailable = e => { if (e.data.size > 0) videoChunks.push(e.data) }
       videoRecorder.onstop = () => {
         recordedVideoBlob = new Blob(videoChunks, { type: mime || 'video/webm' })
-        // Swap the live feed for a playable review
+        // Swap the live feed for a playable review (un-mirror for normal playback)
         prev.srcObject = null
         prev.muted = false
+        prev.style.transform = 'none'
         prev.setAttribute('controls', '')
         prev.src = URL.createObjectURL(recordedVideoBlob)
         // A recorded video replaces any uploaded file
