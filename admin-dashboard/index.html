@@ -745,7 +745,8 @@ async function loadDashboard() {
 }
 
 async function loadDashPending() {
-  const { data } = await sb.from('vendors').select('id,full_name,phone,services,city,created_at').eq('is_active', false).order('created_at', { ascending: false }).limit(5)
+  const { data: rows } = await sb.from('vendors').select('id,full_name,phone,services,city,created_at,is_rejected').eq('is_active', false).order('created_at', { ascending: false }).limit(10)
+  const data = (rows || []).filter(v => !v.is_rejected).slice(0, 5)
   const el = document.getElementById('dash-pending-table')
   if (!data?.length) { el.innerHTML = `<div class="empty"><div class="icon">✅</div><p>No pending vendors</p></div>`; return }
   el.innerHTML = `<table><thead><tr><th>Name</th><th>Services</th><th>City</th><th>Action</th></tr></thead><tbody>${
@@ -907,7 +908,8 @@ function getLast7Days() {
 // ── PENDING VENDORS ───────────────────────────────────────────────────────────
 async function loadPending() {
   const { data } = await sb.from('vendors').select('*').eq('is_active', false).order('created_at', { ascending: false })
-  allPending = data || []
+  // Hide rejected vendors from the review queue (they stay in All Vendors).
+  allPending = (data || []).filter(v => !v.is_rejected)
   document.getElementById('pending-badge').textContent = allPending.length
   renderPending(allPending)
 }
@@ -963,12 +965,14 @@ function renderVendors(data) {
     <td style="font-size:.82rem">${v.city||'—'}, ${v.state||''}</td>
     <td style="font-family:'JetBrains Mono',monospace;font-size:.85rem;color:${v.rating>=4?'var(--green)':v.rating>=2.5?'var(--yellow)':'var(--red)'}">${v.rating||'0.00'} ⭐</td>
     <td style="font-family:'JetBrains Mono',monospace;font-size:.82rem">${v.total_jobs||0}</td>
-    <td>${v.is_active ? `<span class="badge active">Active</span>` : `<span class="badge pending">Inactive</span>`}</td>
+    <td>${v.is_rejected ? `<span class="badge rejected">Rejected</span>` : v.is_active ? `<span class="badge active">Active</span>` : `<span class="badge pending">Inactive</span>`}</td>
     <td><div class="action-row">
       <button class="btn-view" onclick="viewVendor('${v.id}')">View</button>
-      ${v.is_active
-        ? `<button class="btn-reject" onclick="deactivateVendor('${v.id}','${v.full_name}')">Deactivate</button>`
-        : `<button class="btn-approve" onclick="approveVendor('${v.id}','${v.full_name}')">Activate</button>`}
+      ${v.is_rejected
+        ? `<button class="btn-approve" onclick="restoreVendor('${v.id}','${v.full_name}')">Restore</button>`
+        : v.is_active
+          ? `<button class="btn-reject" onclick="deactivateVendor('${v.id}','${v.full_name}')">Suspend</button>`
+          : `<button class="btn-approve" onclick="approveVendor('${v.id}','${v.full_name}')">Activate</button>`}
     </div></td>
   </tr>`).join('')
 }
@@ -1042,15 +1046,25 @@ async function approveVendor(id, name) {
 }
 
 async function rejectVendor(id, name) {
-  if (!confirm(`Reject and remove ${name}? This cannot be undone.`)) return
-  await sb.from('vendors').delete().eq('id', id)
-  showToast(`Vendor removed`, 'error')
+  if (!confirm(`Reject ${name}? Their profile, photo, video and voice note stay on file for fraud investigation — they just won't appear in pending or receive jobs.`)) return
+  // Soft-delete — never destroy the evidence we need to catch scammers.
+  await sb.from('vendors').update({ is_active: false, is_rejected: true, rejected_at: new Date().toISOString() }).eq('id', id)
+  showToast(`${name} rejected (record kept on file)`, 'error')
   closeModal()
+  loadCurrentPage()
 }
 
 async function deactivateVendor(id, name) {
   await sb.from('vendors').update({ is_active: false }).eq('id', id)
-  showToast(`${name} deactivated`, 'error')
+  showToast(`${name} suspended`, 'error')
+  loadCurrentPage()
+}
+
+async function restoreVendor(id, name) {
+  await sb.from('vendors').update({ is_active: true, is_rejected: false, rejected_at: null }).eq('id', id)
+  showToast(`${name} restored and active`, 'success')
+  closeModal()
+  loadCurrentPage()
 }
 
 async function blockBuyer(id, phone) {
@@ -1114,10 +1128,13 @@ async function viewVendor(id) {
     </div>
   `
 
-  document.getElementById('modal-actions').innerHTML = v.is_active
-    ? `<button class="btn-reject" onclick="rejectVendor('${v.id}','${v.full_name}')">Remove Vendor</button>`
-    : `<button class="btn-reject" onclick="rejectVendor('${v.id}','${v.full_name}')">Reject</button>
-       <button class="btn-approve" onclick="approveVendor('${v.id}','${v.full_name}');closeModal()">✓ Approve Vendor</button>`
+  document.getElementById('modal-actions').innerHTML = v.is_rejected
+    ? `<button class="btn-approve" onclick="restoreVendor('${v.id}','${v.full_name}')">↩ Restore Vendor</button>`
+    : v.is_active
+      ? `<button class="btn-reject" onclick="deactivateVendor('${v.id}','${v.full_name}');closeModal()">Suspend</button>
+         <button class="btn-reject" onclick="rejectVendor('${v.id}','${v.full_name}')">Reject</button>`
+      : `<button class="btn-reject" onclick="rejectVendor('${v.id}','${v.full_name}')">Reject</button>
+         <button class="btn-approve" onclick="approveVendor('${v.id}','${v.full_name}');closeModal()">✓ Approve Vendor</button>`
 
   document.getElementById('vendor-modal').classList.add('open')
 }
