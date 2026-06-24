@@ -153,13 +153,26 @@
 
       <!-- Live in-browser recording. Fixed 3:4 portrait box + object-fit:cover so
            the feed is never stretched/"bent" and the layout doesn't jump. -->
-      <video id="video-preview" playsinline muted
-        style="display:none; width:100%; max-width:340px; aspect-ratio:3/4; object-fit:cover; margin:0 auto 8px; border-radius:12px; background:#000;"></video>
+      <div id="video-stage" style="position:relative; width:100%; max-width:300px; margin:0 auto 8px; display:none;">
+        <video id="video-preview" playsinline muted
+          style="display:block; width:100%; aspect-ratio:3/4; object-fit:cover; border-radius:12px; background:#000;"></video>
+        <!-- Oval guide so the person centres their face -->
+        <div id="face-guide" style="position:absolute; inset:0; display:flex; align-items:center; justify-content:center; pointer-events:none;">
+          <div style="width:60%; height:76%; border:2.5px dashed rgba(255,255,255,.8); border-radius:50%;"></div>
+        </div>
+        <!-- REC indicator + timer -->
+        <div id="rec-badge" style="position:absolute; top:8px; left:8px; display:none; align-items:center; gap:6px; background:rgba(0,0,0,.6); color:#fff; font-size:.72rem; font-weight:700; padding:4px 9px; border-radius:20px;">
+          <span style="width:8px;height:8px;border-radius:50%;background:#ef4444;display:inline-block;animation:pulse 1s infinite;"></span>
+          <span id="rec-time">0:00</span>
+        </div>
+        <!-- 3-2-1 countdown before recording starts -->
+        <div id="rec-countdown" style="position:absolute; inset:0; display:none; align-items:center; justify-content:center; font-size:4.5rem; font-weight:800; color:#fff; background:rgba(0,0,0,.45); border-radius:12px;"></div>
+      </div>
       <button type="button" class="record-btn" id="video-record-btn" onclick="toggleVideoRecording()">
         <span id="video-record-icon">🎥</span>
         <span id="video-record-text">Tap to record live video</span>
       </button>
-      <button type="button" class="record-btn" id="flip-cam-btn" onclick="flipCamera()" style="margin-top:8px;">
+      <button type="button" class="record-btn" id="flip-cam-btn" onclick="flipCamera()" style="margin-top:8px; display:none;">
         <span>🔄</span>
         <span id="flip-cam-text">Switch to back camera</span>
       </button>
@@ -380,33 +393,43 @@
   let isVideoRecording = false
   let recordedVideoBlob = null
   let videoFacing = 'user' // 'user' = front (selfie), 'environment' = back camera
+  let videoTimer = null
+  const MAX_VIDEO_SECONDS = 60
 
-  // Switch between the front and back camera. While a live preview is showing
-  // (not yet recording) it restarts the feed; otherwise it just sets which
-  // camera the next recording will use.
+  // Open (or re-open) the live camera feed into the preview stage.
+  async function openCamera() {
+    const prev  = document.getElementById('video-preview')
+    const stage = document.getElementById('video-stage')
+    if (videoStream) videoStream.getTracks().forEach(t => t.stop())
+    videoStream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: videoFacing, width: { ideal: 720 }, height: { ideal: 960 }, frameRate: { ideal: 30 } },
+      audio: true
+    })
+    prev.removeAttribute('src') // drop any previous review clip
+    prev.srcObject = videoStream
+    prev.removeAttribute('controls')
+    prev.muted = true
+    prev.playsInline = true
+    prev.style.transform = videoFacing === 'user' ? 'scaleX(-1)' : 'none'
+    stage.style.display = 'block'
+    document.getElementById('face-guide').style.display = 'flex'
+    await prev.play().catch(() => {})
+
+    // Only show the flip button if the device actually has more than one camera
+    try {
+      const cams = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput')
+      document.getElementById('flip-cam-btn').style.display = cams.length > 1 ? 'flex' : 'none'
+    } catch {}
+  }
+
+  // Switch front <-> back. Restarts the live feed if one is open; otherwise just
+  // sets which camera the next recording uses.
   async function flipCamera() {
     videoFacing = videoFacing === 'user' ? 'environment' : 'user'
     document.getElementById('flip-cam-text').textContent =
       videoFacing === 'user' ? 'Switch to back camera' : 'Switch to front camera'
-
-    if (isVideoRecording) return // don't disrupt an in-progress recording
-    if (videoStream) {
-      // Live preview is open — restart it with the newly chosen camera
-      const prev = document.getElementById('video-preview')
-      videoStream.getTracks().forEach(t => t.stop())
-      try {
-        videoStream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: videoFacing, width: { ideal: 720 }, height: { ideal: 960 }, frameRate: { ideal: 30 } },
-          audio: true
-        })
-      } catch {
-        alert('Could not switch camera. Your device may have only one camera.')
-        return
-      }
-      prev.srcObject = videoStream
-      prev.style.transform = videoFacing === 'user' ? 'scaleX(-1)' : 'none'
-      prev.play().catch(() => {})
-    }
+    if (isVideoRecording || !videoStream) return
+    try { await openCamera() } catch { alert('Could not switch camera. Your device may have only one camera.') }
   }
 
   async function sendOTP() {
@@ -545,78 +568,102 @@
     return ''
   }
 
+  function fmtTime(s) { return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0') }
+
   async function toggleVideoRecording() {
     const btn   = document.getElementById('video-record-btn')
     const icon  = document.getElementById('video-record-icon')
     const txt   = document.getElementById('video-record-text')
     const prev  = document.getElementById('video-preview')
+    const badge = document.getElementById('rec-badge')
+    const timeEl= document.getElementById('rec-time')
+    const cd    = document.getElementById('rec-countdown')
 
-    if (!isVideoRecording) {
-      try {
-        // Front camera, portrait-friendly resolution so faces are framed and
-        // the feed isn't a tiny/odd shape on phones.
-        videoStream = await navigator.mediaDevices.getUserMedia({
-          video: {
-            facingMode: videoFacing,
-            width:  { ideal: 720 },
-            height: { ideal: 960 },
-            frameRate: { ideal: 30 }
-          },
-          audio: true
-        })
-      } catch {
-        alert('Camera/microphone access denied. Please allow access, or upload a video instead.')
-        return
-      }
+    // STOP
+    if (isVideoRecording) { stopVideoRecording(); return }
 
-      // Live preview (muted to avoid echo; mirror only the front/selfie camera)
-      prev.srcObject = videoStream
-      prev.muted = true
-      prev.style.transform = videoFacing === 'user' ? 'scaleX(-1)' : 'none'
-      prev.removeAttribute('controls')
-      prev.style.display = 'block'
-      prev.play().catch(() => {})
-
-      const mime = pickVideoMime()
-      videoRecorder = mime ? new MediaRecorder(videoStream, { mimeType: mime }) : new MediaRecorder(videoStream)
-      videoChunks = []
-      recordedVideoBlob = null
-      videoRecorder.ondataavailable = e => { if (e.data.size > 0) videoChunks.push(e.data) }
-      videoRecorder.onstop = () => {
-        recordedVideoBlob = new Blob(videoChunks, { type: mime || 'video/webm' })
-        // Swap the live feed for a playable review (un-mirror for normal playback)
-        prev.srcObject = null
-        prev.muted = false
-        prev.style.transform = 'none'
-        prev.setAttribute('controls', '')
-        prev.src = URL.createObjectURL(recordedVideoBlob)
-        // A recorded video replaces any uploaded file
-        document.getElementById('video-input').value = ''
-        document.getElementById('video-label').textContent = 'Tap to upload a video instead'
-        document.getElementById('video-upload-box').classList.remove('has-file')
-        btn.classList.remove('recording')
-        icon.textContent = '✅'
-        txt.textContent = 'Video recorded — tap to re-record'
-      }
-
-      videoRecorder.start()
-      isVideoRecording = true
-      btn.classList.add('recording')
-      icon.textContent = '⏹️'
-      txt.textContent = 'Recording... Tap to stop'
+    // START — open the camera first so the person can frame their face
+    if (!videoStream) {
+      try { await openCamera() }
+      catch { alert('Camera/microphone access denied. Please allow access, or upload a video instead.'); return }
     } else {
-      videoRecorder.stop()
-      videoStream.getTracks().forEach(t => t.stop())
-      isVideoRecording = false
+      // Returning from a previous review — reattach the live feed
+      try { await openCamera() } catch {}
     }
+
+    // 3-2-1 countdown so they are ready and steady
+    cd.style.display = 'flex'
+    for (let n = 3; n >= 1; n--) { cd.textContent = n; await new Promise(r => setTimeout(r, 800)) }
+    cd.style.display = 'none'
+
+    const mime = pickVideoMime()
+    try {
+      videoRecorder = mime ? new MediaRecorder(videoStream, { mimeType: mime }) : new MediaRecorder(videoStream)
+    } catch {
+      alert('Sorry, your browser cannot record video here. Please use the “upload a video instead” option.')
+      return
+    }
+    videoChunks = []
+    recordedVideoBlob = null
+    videoRecorder.ondataavailable = e => { if (e.data.size > 0) videoChunks.push(e.data) }
+    videoRecorder.onstop = () => {
+      recordedVideoBlob = new Blob(videoChunks, { type: mime || 'video/webm' })
+      // Swap the live feed for a playable review (un-mirror for normal playback)
+      prev.srcObject = null
+      prev.muted = false
+      prev.style.transform = 'none'
+      prev.setAttribute('controls', '')
+      prev.src = URL.createObjectURL(recordedVideoBlob)
+      document.getElementById('face-guide').style.display = 'none'
+      // A recorded video replaces any uploaded file
+      document.getElementById('video-input').value = ''
+      document.getElementById('video-label').textContent = 'Tap to upload a video instead'
+      document.getElementById('video-upload-box').classList.remove('has-file')
+      btn.classList.remove('recording')
+      icon.textContent = '✅'
+      txt.textContent = 'Video recorded — tap to re-record'
+    }
+
+    let secs = 0
+    timeEl.textContent = '0:00'
+    badge.style.display = 'flex'
+    videoTimer = setInterval(() => {
+      secs++
+      timeEl.textContent = fmtTime(secs)
+      if (secs >= MAX_VIDEO_SECONDS) stopVideoRecording() // auto-stop at the cap
+    }, 1000)
+
+    videoRecorder.start()
+    isVideoRecording = true
+    btn.classList.add('recording')
+    icon.textContent = '⏹️'
+    txt.textContent = 'Recording… tap to stop'
+  }
+
+  function stopVideoRecording() {
+    if (!isVideoRecording) return
+    isVideoRecording = false
+    if (videoTimer) { clearInterval(videoTimer); videoTimer = null }
+    document.getElementById('rec-badge').style.display = 'none'
+    try { videoRecorder.stop() } catch {}
+    if (videoStream) videoStream.getTracks().forEach(t => t.stop())
   }
 
   // Uploading a file clears any live recording so we don't send both
   function handleVideoFile() {
     recordedVideoBlob = null
+    if (videoStream) videoStream.getTracks().forEach(t => t.stop())
+    if (videoTimer) { clearInterval(videoTimer); videoTimer = null }
+    isVideoRecording = false
     const prev = document.getElementById('video-preview')
-    prev.style.display = 'none'
     prev.removeAttribute('src')
+    prev.srcObject = null
+    document.getElementById('video-stage').style.display = 'none'
+    document.getElementById('rec-badge').style.display = 'none'
+    const rb = document.getElementById('video-record-btn')
+    rb.classList.remove('recording')
+    document.getElementById('video-record-icon').textContent = '🎥'
+    document.getElementById('video-record-text').textContent = 'Tap to record live video'
     handleFileSelect('video-input', 'video-upload-box', 'video-label')
   }
 
