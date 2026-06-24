@@ -307,10 +307,15 @@
     'Environmental': '♻️', 'Other': '➕'
   }
 
+  // Strip any emoji/symbols so the catalog shows clean plain text only
+  const stripEmoji = s => (s || '')
+    .replace(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{2190}-\u{21FF}\u{2B00}-\u{2BFF}️‍]/gu, '')
+    .replace(/\s+/g, ' ').trim()
+
   function renderServices(list) {
     grid.innerHTML = ''
     list.forEach(category => {
-      const cat = category.cat || `${CAT_EMOJI[category.category] || ''} ${category.category}`.trim()
+      const cat = stripEmoji(category.cat || category.category)
       const header = document.createElement('div')
       header.style.cssText = HEADER_CSS
       header.textContent = cat
@@ -322,7 +327,7 @@
         const cb = document.createElement('input')
         cb.type = 'checkbox'; cb.name = 'services'; cb.value = s.key
         div.appendChild(cb)
-        div.appendChild(document.createTextNode(' ' + s.label))
+        div.appendChild(document.createTextNode(' ' + stripEmoji(s.label)))
         grid.appendChild(div)
       })
     })
@@ -330,14 +335,14 @@
     // "Other" option at the end
     const otherHeader = document.createElement('div')
     otherHeader.style.cssText = HEADER_CSS
-    otherHeader.textContent = '➕ Something Else?'
+    otherHeader.textContent = 'Something Else?'
     grid.appendChild(otherHeader)
 
     const otherWrapper = document.createElement('div')
     otherWrapper.style.cssText = 'grid-column: 1/-1; margin-top: 4px;'
     otherWrapper.innerHTML = `
       <label class="service-item" style="width:100%">
-        <input type="checkbox" id="other-check" onchange="toggleOtherInput()"> ➕ Other (please specify)
+        <input type="checkbox" id="other-check" onchange="toggleOtherInput()"> Other (please specify)
       </label>
       <input type="text" id="other-input" name="other_service" placeholder="e.g. Soap Making, Sign Writing, Car Tracking..."
              style="display:none; margin-top:8px;" maxlength="100">

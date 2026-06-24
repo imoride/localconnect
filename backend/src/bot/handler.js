@@ -161,6 +161,59 @@ const SERVICES_BY_CATEGORY = {
   ],
 }
 
+// ── LIVE CATALOG (single source of truth: the service_types table) ──────────────
+// The bot, the registration form and the dashboard all use the same list. Shown
+// in a curated order so the most in-demand groups (e.g. Food & Private Chef)
+// appear first. Falls back to the built-in lists above only if the DB is down.
+const CATEGORY_ORDER = [
+  'Home & Repairs', 'Food & Catering', 'Cleaning & Domestic', 'Fashion & Beauty',
+  'Events & Creative', 'Tech & Digital', 'Artisans & Auto', 'Logistics & Transport',
+  'Health & Wellness', 'Education & Skills', 'Retail & Trading', 'Property & Fairly Used',
+  'Business & Finance', 'Personal & Lifestyle', 'Agriculture & Farming', 'Environmental'
+]
+let _catalog = null
+let _catalogAt = 0
+const CATALOG_TTL = 5 * 60 * 1000
+
+export async function getCatalog() {
+  if (_catalog && Date.now() - _catalogAt < CATALOG_TTL) return _catalog
+  const byCat = {}
+  try {
+    const { data } = await supabase
+      .from('service_types')
+      .select('name, display_name, category')
+      .eq('is_active', true)
+    for (const s of (data || [])) {
+      if (s.name === 'other') continue // shown separately as "Other / Not listed"
+      ;(byCat[s.category] ||= []).push({ id: s.name, title: s.display_name })
+    }
+  } catch { /* fall through to built-in list */ }
+
+  // Fallback to the built-in catalog if the table was empty/unreachable
+  if (!Object.keys(byCat).length) {
+    for (const c of CATEGORIES) {
+      const list = (SERVICES_BY_CATEGORY[c.id] || []).map(s => ({ id: s.id, title: s.title }))
+      if (list.length) byCat[c.title] = list
+    }
+  }
+
+  const rank = c => { const i = CATEGORY_ORDER.indexOf(c); return i === -1 ? 999 : i }
+  const cats = Object.keys(byCat).sort((a, b) => rank(a) - rank(b) || a.localeCompare(b))
+  for (const c of cats) byCat[c].sort((a, b) => a.title.localeCompare(b.title))
+
+  _catalog = { categories: cats.map(c => ({ id: c, title: c })), byCat }
+  _catalogAt = Date.now()
+  return _catalog
+}
+
+function serviceTitleFrom(catalog, id) {
+  for (const list of Object.values(catalog.byCat)) {
+    const f = list.find(s => s.id === id)
+    if (f) return f.title
+  }
+  return id
+}
+
 // ── MAIN ENTRY POINT ──────────────────────────────────────────────────────────
 export async function handleIncomingMessage(phone, msg, displayName) {
   // Extract text from Meta message types
@@ -342,20 +395,21 @@ function withNav(rows, { hasMore, extraLastRow } = {}) {
 }
 
 async function renderCategories(phone, page) {
-  const { slice, hasMore } = paginate(CATEGORIES, page)
-  const rows = withNav(slice.map(c => ({ id: c.id, title: c.title })), { hasMore })
+  const { categories } = await getCatalog()
+  const { slice, hasMore } = paginate(categories, page)
+  const rows = withNav(slice.map(c => ({ id: c.id, title: c.title.slice(0, 24) })), { hasMore })
   await sendList(phone, 'What service do you need? Select the category that best matches.', 'Categories',
     [{ title: 'Service Categories', rows }])
 }
 
 async function renderServices(phone, categoryId, page) {
-  const all = SERVICES_BY_CATEGORY[categoryId] || []
-  const category = CATEGORIES.find(c => c.id === categoryId) || { title: 'Services' }
+  const { byCat } = await getCatalog()
+  const all = byCat[categoryId] || []
   const { slice, hasMore } = paginate(all, page)
-  const rows = withNav(slice.map(s => ({ id: s.id, title: s.title })),
+  const rows = withNav(slice.map(s => ({ id: s.id, title: s.title.slice(0, 24) })),
     { hasMore, extraLastRow: { id: 'other', title: 'Other / Not listed' } })
-  await sendList(phone, `Select the service you need under *${category.title}*:`, 'Services',
-    [{ title: category.title, rows }])
+  await sendList(phone, `Select the service you need under *${categoryId}*:`, 'Services',
+    [{ title: categoryId.slice(0, 24), rows }])
 }
 
 async function renderStates(phone, page) {
@@ -396,7 +450,8 @@ async function handleCategorySelect(phone, rowId, session) {
     return
   }
 
-  if (!SERVICES_BY_CATEGORY[rowId]) {
+  const { byCat } = await getCatalog()
+  if (!byCat[rowId]) {
     await renderCategories(phone, 0)
     sessions.set(phone, { ...session, pager: { kind: 'category', page: 0 } })
     return
@@ -422,7 +477,8 @@ async function handleServiceSelect(phone, rowId, session) {
   }
 
   let serviceLabel = rowId
-  for (const services of Object.values(SERVICES_BY_CATEGORY)) {
+  const { byCat } = await getCatalog()
+  for (const services of Object.values(byCat)) {
     const found = services.find(s => s.id === rowId)
     if (found) { serviceLabel = found.title; break }
   }
