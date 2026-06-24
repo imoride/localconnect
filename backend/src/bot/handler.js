@@ -5,6 +5,7 @@ import { notifyBuyerVendorAccepted, sendVendorContactToBuyer } from '../services
 import { handleRating } from './rating.js'
 import { isAdmin, handleAdminCommand } from './admin.js'
 import { startReceiptFlow, handleReceiptCustomer, handleReceiptItems, handleReceiptDiscount, handleReceiptType } from './receipt.js'
+import { mapServiceText, recordDemand } from './otherService.js'
 import { STATES, STATE_CENTERS, LGAS_BY_STATE, stateTitle } from '../data/nigeria.js'
 
 const sessions = new Map()
@@ -491,7 +492,29 @@ async function handleCustomService(phone, text, session) {
     await sendMessage(phone, `Please type what service you need (at least 3 characters).`)
     return
   }
-  await promptLocation(phone, { step: 'awaiting_custom_service', data: { ...session.data, serviceType: 'other', serviceLabel: text } })
+
+  // Try to map the free text to a real service we offer.
+  const catalog = await getCatalog()
+  const mapped = await mapServiceText(text, catalog)
+
+  if (mapped) {
+    await sendMessage(phone, `Got it — that falls under our *${mapped.title}* service. Let me find one near you.`)
+    await promptLocation(phone, {
+      step: 'awaiting_custom_service',
+      data: { ...session.data, serviceType: mapped.id, serviceLabel: mapped.title, customText: text }
+    })
+    return
+  }
+
+  // Genuinely not something we list yet — record the demand and let them know.
+  const buyer = await getOrCreateBuyer(phone)
+  await recordDemand({
+    phone, rawText: text, serviceKey: null, matched: false,
+    state: buyer?.state, lga: buyer?.lga, area: buyer?.area
+  })
+  sessions.set(phone, { step: 'idle', name: session.name })
+  await sendMessage(phone,
+    `Thank you. We don't have a *${text}* provider on LocalConnect around you yet.\n\nWe have noted your request and will alert you as soon as someone who does that joins. 🙏\n\nType *MENU* to search for another service.`)
 }
 
 // ── LOCATION FLOW ───────────────────────────────────────────────────────────────
@@ -645,9 +668,14 @@ async function showVendors(phone, session) {
   }
 
   if (!vendors.length) {
+    const d = session.data
+    await recordDemand({
+      phone, rawText: serviceLabel, serviceKey: serviceType, matched: false,
+      state: d.state, lga: d.lga, area: d.area, latitude: d.lat, longitude: d.lng
+    })
     sessions.set(phone, { step: 'idle' })
     await sendMessage(phone,
-      `No *${serviceLabel}* vendors are available near *${locationText}* right now.\n\nPlease try again later, or type *MENU* to search a different service.`)
+      `No *${serviceLabel}* vendors are available near *${locationText}* right now.\n\nWe have noted it and will alert you when one is available. Type *MENU* to search a different service.`)
     return
   }
 
