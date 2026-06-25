@@ -926,11 +926,11 @@ async function handleVendorResponse(phone, response, dispatchLogId) {
         // Switch scenario — the buyer already paid; hand over the job and contact now
         await supabase.from('jobs').update({ vendor_id: vendor.id }).eq('request_id', log.request_id)
         await sendMessage(phone,
-          `Job accepted! ✅\n\nThe customer has already paid, so you are now connected. We've sent them your contact — they will reach out to agree the job and price with you directly. You pay nothing to LocalConnect.${receiptTip}`)
+          `Job accepted! ✅\n\nThe customer is now connected with you. They will reach out to you shortly to arrange the job and the price.\n\nPlease keep your line open.${receiptTip}`)
         if (request.buyers) await sendVendorContactToBuyer(request.buyers, vendor)
       } else {
         await sendMessage(phone,
-          `Job accepted! ✅\n\nThe customer will pay LocalConnect a small fee to unlock your contact, then reach out to you to agree the job and price. *You pay nothing.*\n\nPlease keep your line open — they should contact you shortly.${receiptTip}`)
+          `Job accepted! ✅\n\nThe customer will pay LocalConnect a small fee to unlock your contact, then reach out to you to arrange the job and the price.\n\nPlease keep your line open.${receiptTip}`)
         if (request) {
           await notifyBuyerVendorAccepted(request.buyers, vendor, log.request_id)
         }
