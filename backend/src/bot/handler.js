@@ -272,9 +272,9 @@ export async function handleIncomingMessage(phone, msg, displayName) {
     return
   }
 
-  // Vendor job updates
-  if (lower.startsWith('arrived ') || lower.startsWith('done ')) {
-    await handleJobUpdate(phone, lower)
+  // Buyer rates their most recent vendor (no codes to type)
+  if (lower === 'rate') {
+    await handleRateRequest(phone)
     return
   }
 
@@ -854,7 +854,7 @@ async function dispatchToChosenVendor(buyerPhone, vendor, requestId, ctx) {
 
   const tail = alreadyPaid
     ? `Once they accept, you'll get their contact at *no extra charge*.`
-    : `Once they accept, you pay the ₦${process.env.CONNECTION_FEE_NAIRA || 500} connection fee to get their contact.`
+    : `Once they accept, you pay a small *₦${process.env.CONNECTION_FEE_NAIRA || 500}* connection fee to LocalConnect to unlock their contact.`
   await sendMessage(buyerPhone,
     `Request sent to *${vendor.full_name}*. ⏳\n\nWaiting for them to confirm. ${tail}\n\nIf they don't respond, reply *MENU* to pick another vendor.`)
 }
@@ -920,17 +920,17 @@ async function handleVendorResponse(phone, response, dispatchLogId) {
         .eq('id', log.request_id)
         .single()
 
-      const jobInstructions = `\n\nWhen you get to the job location, send:\n*ARRIVED ${log.request_id}*\n\nWhen done, send:\n*DONE ${log.request_id}*`
+      const receiptTip = `\n\n🧾 After the job, type *RECEIPT* to send the customer a receipt.`
 
       if (request?.connection_fee_paid) {
         // Switch scenario — the buyer already paid; hand over the job and contact now
         await supabase.from('jobs').update({ vendor_id: vendor.id }).eq('request_id', log.request_id)
         await sendMessage(phone,
-          `Job accepted! The customer has already paid the connection fee, so you are now connected.${jobInstructions}`)
+          `Job accepted! ✅\n\nThe customer has already paid, so you are now connected. We've sent them your contact — they will reach out to agree the job and price with you directly. You pay nothing to LocalConnect.${receiptTip}`)
         if (request.buyers) await sendVendorContactToBuyer(request.buyers, vendor)
       } else {
         await sendMessage(phone,
-          `Job accepted!\n\nThe buyer has been notified. They will pay a small connection fee and then receive your contact directly.\n\nPlease wait — they should reach out to you soon.${jobInstructions}`)
+          `Job accepted! ✅\n\nThe customer will pay LocalConnect a small fee to unlock your contact, then reach out to you to agree the job and price. *You pay nothing.*\n\nPlease keep your line open — they should contact you shortly.${receiptTip}`)
         if (request) {
           await notifyBuyerVendorAccepted(request.buyers, vendor, log.request_id)
         }
@@ -995,59 +995,24 @@ async function handleReport(phone, text) {
     `✅ Thank you. Your report against *${againstCode}* has been logged and our team will review it.${reporterCode ? `\n\nYour ID is *${reporterCode}*.` : ''}`)
 }
 
-// ── JOB UPDATES ───────────────────────────────────────────────────────────────
-// Vendors are given the REQUEST id, so we look the job up by request_id.
-async function handleJobUpdate(phone, text) {
-  const parts  = text.split(' ')
-  const action = parts[0]
-  const requestId = parts[1]
-
-  if (!requestId) {
-    await sendMessage(phone, `Please include the job ID.\n\nFormat:\n*ARRIVED <jobId>*\nor\n*DONE <jobId>*`)
-    return
-  }
-
+// ── RATING ──────────────────────────────────────────────────────────────────
+// Buyer types RATE to rate their most recent vendor (no job codes needed).
+async function handleRateRequest(phone) {
+  const buyer = await getOrCreateBuyer(phone)
   const { data: job } = await supabase
     .from('jobs')
     .select('*')
-    .eq('request_id', requestId)
-    .single()
+    .eq('buyer_id', buyer.id)
+    .order('created_at', { ascending: false })
+    .limit(1)
+    .maybeSingle()
 
   if (!job) {
-    await sendMessage(phone, `We could not find that job. Please check the ID and try again.`)
+    await sendMessage(phone, `You don't have a recent vendor to rate yet. Type *MENU* to find a service.`)
     return
   }
-
-  if (action === 'arrived') {
-    await supabase
-      .from('jobs')
-      .update({ status: 'vendor_arrived', vendor_arrived_at: new Date().toISOString() })
-      .eq('id', job.id)
-    await sendMessage(phone, `Marked as arrived. Good luck with the job!`)
-  }
-
-  if (action === 'done') {
-    await supabase
-      .from('jobs')
-      .update({ status: 'completed', completed_at: new Date().toISOString() })
-      .eq('id', job.id)
-
-    // Increment vendor total_jobs
-    const { data: v } = await supabase.from('vendors').select('total_jobs').eq('id', job.vendor_id).single()
-    if (v) {
-      await supabase.from('vendors').update({ total_jobs: (v.total_jobs || 0) + 1 }).eq('id', job.vendor_id)
-    }
-
-    await sendMessage(phone,
-      `Job marked as completed!\n\n🧾 Did the customer pay you? Issue them a receipt now — type *RECEIPT* and I'll create a professional one you can send them. It also keeps a record of the transaction.\n\nThe buyer will now be asked to rate their experience. Thank you for using LocalConnect!`)
-
-    // Ask the buyer to rate
-    const { data: buyer } = await supabase.from('buyers').select('*').eq('id', job.buyer_id).single()
-    if (buyer) {
-      const { askBuyerToRate } = await import('./rating.js')
-      await askBuyerToRate(buyer, job)
-    }
-  }
+  const { askBuyerToRate } = await import('./rating.js')
+  await askBuyerToRate(buyer, job)
 }
 
 // ── HELPERS ───────────────────────────────────────────────────────────────────
