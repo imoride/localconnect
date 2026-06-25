@@ -13,6 +13,15 @@ function requireAdmin(req, reply, done) {
   done()
 }
 
+// Approximate centre [lat, lng] of each state the form offers — used as a
+// fallback location when a vendor's phone cannot share GPS.
+const STATE_CENTERS = {
+  'Abia': [5.4527, 7.5248], 'Anambra': [6.2209, 6.9370], 'Enugu': [6.4584, 7.5464],
+  'Imo': [5.4836, 7.0259], 'Rivers': [4.8156, 7.0498], 'Lagos': [6.5244, 3.3792],
+  'Abuja': [9.0579, 7.4951], 'FCT': [9.0579, 7.4951], 'Delta': [5.5320, 5.8987],
+  'Cross River': [5.8702, 8.5988], 'Akwa Ibom': [5.0078, 7.8537]
+}
+
 const MIME_EXT = {
   'image/jpeg': 'jpg', 'image/jpg': 'jpg', 'image/png': 'png', 'image/webp': 'webp',
   'video/webm': 'webm', 'video/mp4': 'mp4', 'video/quicktime': 'mov',
@@ -88,9 +97,6 @@ export default async function vendorRoutes(fastify) {
     }
     if (!uploads.photo) return reply.code(400).send({ error: 'A passport photograph is required.' })
     if (!uploads.video) return reply.code(400).send({ error: 'A short video introduction is required.' })
-    if (!latitude || !longitude) {
-      return reply.code(400).send({ error: 'Your GPS location is required so we can match you with nearby customers.' })
-    }
 
     const formattedPhone = normalizeNgPhone(phone)
     if (!formattedPhone) return reply.code(400).send({ error: 'Enter a valid Nigerian phone number' })
@@ -115,7 +121,14 @@ export default async function vendorRoutes(fastify) {
     let parsedDevice = null
     try { parsedDevice = device_info ? JSON.parse(device_info) : null } catch {}
 
-    const locationPoint = (latitude && longitude) ? `POINT(${longitude} ${latitude})` : null
+    // GPS is preferred. If the phone could not provide it, fall back to the
+    // centre of the vendor's state so they still appear in nearby searches.
+    let lat = latitude ? Number(latitude) : null
+    let lng = longitude ? Number(longitude) : null
+    if ((!lat || !lng) && state && STATE_CENTERS[state]) {
+      [lat, lng] = STATE_CENTERS[state]
+    }
+    const locationPoint = (lat && lng) ? `POINT(${lng} ${lat})` : null
 
     const { data: vendor, error } = await supabase
       .from('vendors')
@@ -133,8 +146,8 @@ export default async function vendorRoutes(fastify) {
         video_url,
         voice_note_url,
         location: locationPoint,
-        latitude: latitude ? Number(latitude) : null,
-        longitude: longitude ? Number(longitude) : null,
+        latitude: lat,
+        longitude: lng,
         device_info: parsedDevice,
         registration_ip: req.ip,
         verified_badge: false,

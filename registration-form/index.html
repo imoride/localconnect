@@ -80,7 +80,7 @@
     <p id="success-code" style="display:none;margin-top:8px;font-weight:600;color:#4361ee;"></p>
   </div>
 
-  <form id="reg-form">
+  <form id="reg-form" novalidate>
 
     <div class="card">
       <h2>1. Personal Information</h2>
@@ -523,16 +523,27 @@
     sb.title = phoneVerified ? '' : 'Verify your phone number first'
   }
 
-  function getLocation() {
-    if (!navigator.geolocation) { alert('Location not supported on this browser'); return }
-    navigator.geolocation.getCurrentPosition(
-      pos => {
-        document.getElementById('lat-input').value = pos.coords.latitude
-        document.getElementById('lng-input').value = pos.coords.longitude
-        document.getElementById('location-status').style.display = 'block'
-      },
-      () => alert('Could not get location. Please make sure location permission is enabled.')
-    )
+  // Promise-based location fetch with a timeout; resolves {lat,lng} or null.
+  function tryGetLocation(timeout = 8000) {
+    return new Promise(resolve => {
+      if (!navigator.geolocation) return resolve(null)
+      navigator.geolocation.getCurrentPosition(
+        pos => resolve({ lat: pos.coords.latitude, lng: pos.coords.longitude }),
+        () => resolve(null),
+        { enableHighAccuracy: true, timeout, maximumAge: 60000 }
+      )
+    })
+  }
+
+  async function getLocation() {
+    const got = await tryGetLocation()
+    if (got) {
+      document.getElementById('lat-input').value = got.lat
+      document.getElementById('lng-input').value = got.lng
+      document.getElementById('location-status').style.display = 'block'
+    } else {
+      alert('Could not get your location. Please turn on location access for this site and try again. (You will still be able to submit using your typed area.)')
+    }
   }
 
   function handleFileSelect(inputId, boxId, labelId) {
@@ -699,13 +710,13 @@
     const photoFile = document.getElementById('photo-input').files[0]
     const videoFile = document.getElementById('video-input').files[0]
     const hasVideo  = !!recordedVideoBlob || !!videoFile
-    const lat = document.getElementById('lat-input').value
-    const lng = document.getElementById('lng-input').value
+    let lat = document.getElementById('lat-input').value
+    let lng = document.getElementById('lng-input').value
     const agreed = document.getElementById('agree-check').checked
     const currentPhone = document.getElementById('phone-input').value
 
-    // ALL of these are mandatory — registration cannot be submitted until every
-    // required detail is provided. (NIN stays optional — it earns a Verified badge.)
+    // These are mandatory. GPS is handled separately just below — we try hard to
+    // capture it, but a phone with location off must not be blocked from registering.
     const problem =
       !val('full_name') ? 'Please enter your full name.' :
       (!phoneVerified || currentPhone !== verifiedPhoneValue) ? 'Please verify your WhatsApp number with the code first.' :
@@ -715,10 +726,24 @@
       !val('state') ? 'Please select your state.' :
       !photoFile    ? 'Please upload your passport photograph.' :
       !hasVideo     ? 'Please record or upload your short video introduction.' :
-      (!lat || !lng) ? 'Please tap “Allow Location Access” — your location is needed to match you with nearby customers.' :
       !agreed       ? 'Please tick the box to accept the vendor terms.' :
       null
     if (problem) { alert(problem); return }
+
+    // GPS strongly wanted — make one more silent attempt to capture it.
+    if (!lat || !lng) {
+      const got = await tryGetLocation(7000)
+      if (got) {
+        lat = got.lat; lng = got.lng
+        document.getElementById('lat-input').value = lat
+        document.getElementById('lng-input').value = lng
+      }
+    }
+    // Only fall back when the phone genuinely cannot provide a location.
+    if (!lat || !lng) {
+      const proceed = confirm('We could not get your exact GPS location — your phone location may be off. Sharing it helps customers find you accurately.\n\nTap Cancel to turn on location and try again, or OK to continue with your area only.')
+      if (!proceed) return
+    }
 
     btn.disabled = true
     btn.textContent = 'Submitting...'
