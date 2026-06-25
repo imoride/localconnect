@@ -1049,6 +1049,7 @@ function renderPending(data) {
     <td><div class="action-row">
       <button class="btn-approve" onclick="approveVendor('${v.id}','${v.full_name}')">✓ Approve</button>
       <button class="btn-reject" onclick="rejectVendor('${v.id}','${v.full_name}')">✗ Reject</button>
+      <button class="btn-reject" onclick="banVendor('${v.id}','${v.full_name}')" title="Scammer — no message sent">⛔ Ban</button>
       <button class="btn-view" onclick="viewVendor('${v.id}')">View</button>
     </div></td>
   </tr>`).join('')
@@ -1079,7 +1080,7 @@ function renderVendors(data) {
     <td style="font-size:.82rem">${v.city||'—'}, ${v.state||''}</td>
     <td style="font-family:'JetBrains Mono',monospace;font-size:.85rem;color:${v.rating>=4?'var(--green)':v.rating>=2.5?'var(--yellow)':'var(--red)'}">${v.rating||'0.00'} ⭐</td>
     <td style="font-family:'JetBrains Mono',monospace;font-size:.82rem">${v.total_jobs||0}</td>
-    <td>${v.is_rejected ? `<span class="badge rejected">Rejected</span>` : v.is_active ? `<span class="badge active">Active</span>` : `<span class="badge pending">Inactive</span>`}</td>
+    <td>${v.is_banned ? `<span class="badge rejected">⛔ Banned</span>` : v.is_rejected ? `<span class="badge rejected">Rejected</span>` : v.is_active ? `<span class="badge active">Active</span>` : `<span class="badge pending">Inactive</span>`}</td>
     <td><div class="action-row">
       <button class="btn-view" onclick="viewVendor('${v.id}')">View</button>
       ${v.is_rejected
@@ -1303,24 +1304,45 @@ async function approveVendor(id, name) {
   try { await fetch(`${API_BASE}/api/vendors/${id}/notify-activation`, { method: 'POST' }) } catch {}
 }
 
+// Tell the vendor (best-effort) about a moderation action.
+async function notifyVendorAction(id, action) {
+  try {
+    await fetch(`${API_BASE}/api/vendors/${id}/notify`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action })
+    })
+  } catch {}
+}
+
+// Reject = a genuine applicant who didn't pass review. Sends a POLITE message.
 async function rejectVendor(id, name) {
-  if (!confirm(`Reject ${name}? Their profile, photo, video and voice note stay on file for fraud investigation — they just won't appear in pending or receive jobs.`)) return
-  // Soft-delete — never destroy the evidence we need to catch scammers.
-  await sb.from('vendors').update({ is_active: false, is_rejected: true, rejected_at: new Date().toISOString() }).eq('id', id)
-  showToast(`${name} rejected (record kept on file)`, 'error')
+  if (!confirm(`Reject ${name}? They get a polite message that they can re-apply. Their photo/video/voice stay on file. Use BAN instead for a scammer (no message).`)) return
+  await sb.from('vendors').update({ is_active: false, is_rejected: true, is_banned: false, rejected_at: new Date().toISOString() }).eq('id', id)
+  showToast(`${name} rejected — message sent`, 'error')
+  await notifyVendorAction(id, 'rejected')
+  closeModal()
+  loadCurrentPage()
+}
+
+// Ban = a scammer. Record kept as evidence. NO message is sent (don't tip them off).
+async function banVendor(id, name) {
+  if (!confirm(`BAN ${name} as a scammer? Their record and media stay on file as evidence. No message is sent to them.`)) return
+  await sb.from('vendors').update({ is_active: false, is_rejected: true, is_banned: true, rejected_at: new Date().toISOString() }).eq('id', id)
+  showToast(`${name} banned silently`, 'error')
   closeModal()
   loadCurrentPage()
 }
 
 async function deactivateVendor(id, name) {
   await sb.from('vendors').update({ is_active: false }).eq('id', id)
-  showToast(`${name} suspended`, 'error')
+  showToast(`${name} suspended — message sent`, 'error')
+  await notifyVendorAction(id, 'suspended')
   loadCurrentPage()
 }
 
 async function restoreVendor(id, name) {
-  await sb.from('vendors').update({ is_active: true, is_rejected: false, rejected_at: null }).eq('id', id)
+  await sb.from('vendors').update({ is_active: true, is_rejected: false, is_banned: false, rejected_at: null }).eq('id', id)
   showToast(`${name} restored and active`, 'success')
+  await notifyVendorAction(id, 'restored')
   closeModal()
   loadCurrentPage()
 }
@@ -1390,9 +1412,10 @@ async function viewVendor(id) {
     ? `<button class="btn-approve" onclick="restoreVendor('${v.id}','${v.full_name}')">↩ Restore Vendor</button>`
     : v.is_active
       ? `<button class="btn-reject" onclick="deactivateVendor('${v.id}','${v.full_name}');closeModal()">Suspend</button>
-         <button class="btn-reject" onclick="rejectVendor('${v.id}','${v.full_name}')">Reject</button>`
+         <button class="btn-reject" onclick="banVendor('${v.id}','${v.full_name}')" title="Scammer — no message">⛔ Ban</button>`
       : `<button class="btn-reject" onclick="rejectVendor('${v.id}','${v.full_name}')">Reject</button>
-         <button class="btn-approve" onclick="approveVendor('${v.id}','${v.full_name}');closeModal()">✓ Approve Vendor</button>`
+         <button class="btn-reject" onclick="banVendor('${v.id}','${v.full_name}')" title="Scammer — no message">⛔ Ban</button>
+         <button class="btn-approve" onclick="approveVendor('${v.id}','${v.full_name}');closeModal()">✓ Approve</button>`
 
   document.getElementById('vendor-modal').classList.add('open')
 }

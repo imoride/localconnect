@@ -240,4 +240,38 @@ export default async function vendorRoutes(fastify) {
     await supabase.from('vendors').update({ activation_notified: true }).eq('id', v.id)
     return { ok: true }
   })
+
+  // Notify a vendor of a moderation action (reject / suspend / restore). Each
+  // message is only sent if it matches the vendor's ACTUAL current state, and a
+  // 60s throttle prevents repeats — so this open endpoint can't be abused to spam.
+  // Banning a scammer never calls this, so scammers are never tipped off.
+  fastify.post('/:id/notify', async (req, reply) => {
+    const action = String(req.body?.action || '').toLowerCase()
+    const { data: v } = await supabase
+      .from('vendors')
+      .select('id, full_name, phone, is_active, is_rejected, is_banned, last_notified_at')
+      .eq('id', req.params.id)
+      .maybeSingle()
+    if (!v) return reply.code(404).send({ error: 'Vendor not found' })
+    if (v.last_notified_at && Date.now() - new Date(v.last_notified_at).getTime() < 60000) {
+      return { ok: true, throttled: true }
+    }
+
+    const first = (v.full_name || '').split(' ')[0]
+    const regUrl = process.env.REGISTRATION_URL || 'https://localconnect-registration.onrender.com'
+    let msg = null
+    if (action === 'rejected' && v.is_rejected && !v.is_banned) {
+      msg = `Hi ${first}, thank you for applying to *LocalConnect*. Unfortunately your vendor application was *not approved* this time — usually due to unclear photos or an incomplete video introduction.\n\nYou are welcome to re-apply with clearer details here:\n${regUrl}`
+    } else if (action === 'suspended' && !v.is_active && !v.is_rejected) {
+      msg = `Hi ${first}, your *LocalConnect* vendor profile has been *paused*, so you won't receive new jobs for now. If you believe this is a mistake, please contact support.`
+    } else if (action === 'restored' && v.is_active) {
+      msg = `Good news ${first}! Your *LocalConnect* vendor profile is *active again*. 🎉 You will start receiving job notifications near you.`
+    }
+    if (!msg) return { ok: true, skipped: true }
+
+    const { sendMessage } = await import('../bot/whatsapp.js')
+    await sendMessage(v.phone, msg)
+    await supabase.from('vendors').update({ last_notified_at: new Date().toISOString() }).eq('id', v.id)
+    return { ok: true }
+  })
 }
