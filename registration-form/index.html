@@ -22,7 +22,13 @@
     input, select, textarea { width: 100%; padding: 12px; border: 1.5px solid #ddd; border-radius: 8px; font-size: 0.95rem; outline: none; transition: border 0.2s; }
     input:focus, select:focus, textarea:focus { border-color: #4361ee; }
 
-    .services-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
+    .services-grid { display: block; margin-top: 8px; }
+    .cat-block { border: 1px solid #eef1ff; border-radius: 8px; margin-bottom: 8px; overflow: hidden; }
+    .cat-header { width: 100%; text-align: left; background: #f5f7fa; border: none; padding: 13px 14px; font-size: 0.9rem; font-weight: 700; color: #16213e; cursor: pointer; display: flex; justify-content: space-between; align-items: center; font-family: inherit; }
+    .cat-header:hover { background: #eef1ff; }
+    .cat-caret { color: #4361ee; font-weight: 800; font-size: 1.15rem; line-height: 1; }
+    .cat-items { display: none; grid-template-columns: 1fr 1fr; gap: 8px; padding: 10px 12px; }
+    .cat-items.open { display: grid; }
     .service-item { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border: 1.5px solid #ddd; border-radius: 8px; cursor: pointer; font-size: 0.85rem; transition: all 0.2s; }
     .service-item input[type=checkbox] { width: auto; margin: 0; }
     .service-item:has(input:checked) { border-color: #4361ee; background: #eef1ff; color: #4361ee; font-weight: 600; }
@@ -105,7 +111,10 @@
 
     <div class="card">
       <h2>2. Services You Offer <span class="required">*</span></h2>
-      <p class="note">Select all that apply</p>
+      <p class="note">Search for your service, or tap a category to open it. Select all that apply.</p>
+      <input type="text" id="service-search" placeholder="Search your service (e.g. plumber, chef, tailor)..."
+        oninput="filterServiceList(this.value)" style="margin-bottom:8px;">
+      <div class="note" id="selected-count" style="color:#16a34a; font-weight:600; min-height:16px; margin:4px 0 6px;"></div>
       <div class="services-grid" id="services-grid">
         <!-- filled by JS -->
       </div>
@@ -316,42 +325,95 @@
     .replace(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{2190}-\u{21FF}\u{2B00}-\u{2BFF}️‍]/gu, '')
     .replace(/\s+/g, ' ').trim()
 
+  // Build the catalog as collapsed, tappable categories so the form stays short.
   function renderServices(list) {
     grid.innerHTML = ''
     list.forEach(category => {
-      const cat = stripEmoji(category.cat || category.category)
-      const header = document.createElement('div')
-      header.style.cssText = HEADER_CSS
-      header.textContent = cat
-      grid.appendChild(header)
+      const catName = stripEmoji(category.cat || category.category)
+      const block = document.createElement('div')
+      block.className = 'cat-block'
+
+      const header = document.createElement('button')
+      header.type = 'button'
+      header.className = 'cat-header'
+      header.innerHTML = `<span></span><span class="cat-caret">+</span>`
+      header.firstChild.textContent = catName
+
+      const items = document.createElement('div')
+      items.className = 'cat-items'
+
+      header.onclick = () => {
+        const open = items.classList.toggle('open')
+        header.querySelector('.cat-caret').textContent = open ? '−' : '+'
+      }
 
       category.items.forEach(s => {
-        const div = document.createElement('label')
-        div.className = 'service-item'
+        const lab = document.createElement('label')
+        lab.className = 'service-item'
         const cb = document.createElement('input')
         cb.type = 'checkbox'; cb.name = 'services'; cb.value = s.key
-        div.appendChild(cb)
-        div.appendChild(document.createTextNode(' ' + stripEmoji(s.label)))
-        grid.appendChild(div)
+        cb.addEventListener('change', updateSelectedCount)
+        lab.appendChild(cb)
+        lab.appendChild(document.createTextNode(' ' + stripEmoji(s.label)))
+        items.appendChild(lab)
       })
+
+      block.appendChild(header)
+      block.appendChild(items)
+      grid.appendChild(block)
     })
 
-    // "Other" option at the end
-    const otherHeader = document.createElement('div')
-    otherHeader.style.cssText = HEADER_CSS
-    otherHeader.textContent = 'Something Else?'
-    grid.appendChild(otherHeader)
+    // "Other / Something else" as its own collapsible block
+    const otherBlock = document.createElement('div')
+    otherBlock.className = 'cat-block'
+    otherBlock.innerHTML = `
+      <button type="button" class="cat-header"
+        onclick="const i=this.nextElementSibling; const o=i.classList.toggle('open'); this.querySelector('.cat-caret').textContent=o?'−':'+';">
+        <span>Something Else?</span><span class="cat-caret">+</span>
+      </button>
+      <div class="cat-items">
+        <label class="service-item" style="width:100%; grid-column:1/-1;">
+          <input type="checkbox" id="other-check" onchange="toggleOtherInput()"> Other (please specify)
+        </label>
+        <input type="text" id="other-input" name="other_service"
+          placeholder="e.g. Soap Making, Sign Writing, Car Tracking..."
+          style="display:none; grid-column:1/-1;" maxlength="100">
+      </div>`
+    grid.appendChild(otherBlock)
+    updateSelectedCount()
+  }
 
-    const otherWrapper = document.createElement('div')
-    otherWrapper.style.cssText = 'grid-column: 1/-1; margin-top: 4px;'
-    otherWrapper.innerHTML = `
-      <label class="service-item" style="width:100%">
-        <input type="checkbox" id="other-check" onchange="toggleOtherInput()"> Other (please specify)
-      </label>
-      <input type="text" id="other-input" name="other_service" placeholder="e.g. Soap Making, Sign Writing, Car Tracking..."
-             style="display:none; margin-top:8px;" maxlength="100">
-    `
-    grid.appendChild(otherWrapper)
+  // Live search across every service; opens categories that have a match.
+  function filterServiceList(q) {
+    q = (q || '').trim().toLowerCase()
+    document.querySelectorAll('#services-grid .cat-block').forEach(block => {
+      const labels = block.querySelectorAll('.service-item')
+      let matches = 0
+      labels.forEach(it => {
+        const show = !q || it.textContent.toLowerCase().includes(q)
+        it.style.display = show ? 'flex' : 'none'
+        if (show && q) matches++
+      })
+      const items = block.querySelector('.cat-items')
+      const caret = block.querySelector('.cat-caret')
+      if (q) {
+        const has = matches > 0
+        block.style.display = has ? 'block' : 'none'
+        items.classList.toggle('open', has)
+        if (caret) caret.textContent = has ? '−' : '+'
+      } else {
+        block.style.display = 'block'
+        items.classList.remove('open')
+        labels.forEach(it => { it.style.display = 'flex' })
+        if (caret) caret.textContent = '+'
+      }
+    })
+  }
+
+  function updateSelectedCount() {
+    const n = document.querySelectorAll('#services-grid input[name=services]:checked').length
+    const el = document.getElementById('selected-count')
+    if (el) el.textContent = n ? (n + ' service' + (n > 1 ? 's' : '') + ' selected') : ''
   }
 
   // Render the built-in list immediately, then upgrade to the live catalog
