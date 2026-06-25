@@ -60,7 +60,7 @@ export async function handleAdminCommand(phone, text) {
 
     const { data: vendor } = await supabase
       .from('vendors')
-      .update({ is_active: true })
+      .update({ is_active: true, activation_notified: true })
       .eq('id', vendorId)
       .select('full_name, phone')
       .single()

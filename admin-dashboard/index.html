@@ -605,6 +605,7 @@ const SUPABASE_URL = 'https://avtlsjoszhqkpfnivvxu.supabase.co'
 const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF2dGxzam9zemhxa3Bmbml2dnh1Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODIwNDk0MzIsImV4cCI6MjA5NzYyNTQzMn0.aj-wzhTKacgdnUks8dGsTKVH-7daWVEueRjzxxdswAs'
 
 const sb = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY)
+const API_BASE = 'https://localconnect-779p.onrender.com'
 
 let currentPage = 'dashboard'
 let allPending = [], allVendors = []
@@ -1298,6 +1299,8 @@ async function setDemandStatus(id, status) {
 async function approveVendor(id, name) {
   await sb.from('vendors').update({ is_active: true }).eq('id', id)
   showToast(`✅ ${name} approved`, 'success')
+  // Send the vendor their "you're approved" WhatsApp message (best-effort)
+  try { await fetch(`${API_BASE}/api/vendors/${id}/notify-activation`, { method: 'POST' }) } catch {}
 }
 
 async function rejectVendor(id, name) {

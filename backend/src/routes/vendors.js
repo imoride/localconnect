@@ -219,4 +219,25 @@ export default async function vendorRoutes(fastify) {
 
     return { message: 'Vendor activated successfully' }
   })
+
+  // Send the "you're approved" WhatsApp message to a vendor. Called by the admin
+  // dashboard right after it activates a vendor. Idempotent: it only sends if the
+  // vendor is active and hasn't been notified yet, so it can never spam or
+  // pre-send. No admin key needed for this reason.
+  fastify.post('/:id/notify-activation', async (req, reply) => {
+    const { data: v } = await supabase
+      .from('vendors')
+      .select('id, full_name, phone, is_active, activation_notified')
+      .eq('id', req.params.id)
+      .maybeSingle()
+
+    if (!v) return reply.code(404).send({ error: 'Vendor not found' })
+    if (!v.is_active || v.activation_notified) return { ok: true, skipped: true }
+
+    const { sendMessage } = await import('../bot/whatsapp.js')
+    await sendMessage(v.phone,
+      `Congratulations *${v.full_name}*! 🎉\n\nYour LocalConnect vendor profile has been *approved and activated*. You will now receive job notifications when customers near you need your service.\n\n🧾 Tip: after any job, type *RECEIPT* to send your customer a receipt.\n\nMake sure your WhatsApp notifications are on. Welcome to LocalConnect!`)
+    await supabase.from('vendors').update({ activation_notified: true }).eq('id', v.id)
+    return { ok: true }
+  })
 }
