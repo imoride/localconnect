@@ -68,8 +68,8 @@ export async function sendMessage(phone, text) {
   await post({ to: cleanPhone(phone), type: 'text', text: { body: text } })
 }
 
-export async function sendButtons(phone, text, buttons) {
-  await post({
+export async function sendButtons(phone, text, buttons, opts = {}) {
+  const base = {
     to: cleanPhone(phone),
     type: 'interactive',
     interactive: {
@@ -82,7 +82,24 @@ export async function sendButtons(phone, text, buttons) {
         }))
       }
     }
-  })
+  }
+
+  // Optional branded image header (e.g. the welcome banner). If the image
+  // cannot be sent for any reason, fall back to the plain message so the
+  // welcome NEVER fails because of the banner.
+  if (opts.headerImage) {
+    const withHeader = {
+      ...base,
+      interactive: { ...base.interactive, header: { type: 'image', image: { link: opts.headerImage } } }
+    }
+    try {
+      await post(withHeader, { rethrow: true })
+      return
+    } catch (err) {
+      console.error('Welcome banner image failed, sending without it:', err.response?.data || err.message)
+    }
+  }
+  await post(base)
 }
 
 // Shows a native WhatsApp "Send location" button — the user taps it and WhatsApp

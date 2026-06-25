@@ -13,6 +13,10 @@ const sessions = new Map()
 // Set REGISTRATION_URL in the environment to your live vendor-registration site.
 const REG_URL = process.env.REGISTRATION_URL || 'https://localconnect-registration.onrender.com'
 
+// Branded banner shown on the welcome message. Defaults to the logo hosted on
+// the registration site; override with WELCOME_BANNER_URL for a wide banner.
+const WELCOME_BANNER = process.env.WELCOME_BANNER_URL || `${REG_URL}/logo.png`
+
 // WhatsApp interactive lists allow a MAXIMUM of 10 rows total. We show 8 items
 // per page and reserve the last 2 slots for "Back" and "Show more" rows.
 const PAGE = 8
@@ -374,7 +378,8 @@ async function handleIdle(phone, text, session) {
       { id: 'find_service',  title: 'Find a Service' },
       { id: 'be_a_vendor',   title: 'Register as Vendor' },
       { id: 'help_info',     title: 'Help / About' },
-    ]
+    ],
+    { headerImage: WELCOME_BANNER }
   )
   sessions.set(phone, { step: 'idle', name: session.name })
 }
