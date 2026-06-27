@@ -4,6 +4,9 @@ import { supabase } from '../db/supabase.js'
 import { sendVendorContactToBuyer } from '../services/notification.js'
 
 const PAYSTACK_BASE = 'https://api.paystack.co'
+// Public base URL for buyer-facing links and Paystack redirects. Falls back to
+// the live API URL so a missing/blank APP_URL can never break the pay link.
+const APP_URL = process.env.APP_URL || 'https://localconnect-779p.onrender.com'
 
 // Verify a Paystack reference against their API and fulfill the order exactly once.
 async function fulfillPayment(reference, fastify) {
@@ -83,7 +86,7 @@ async function initiatePayment(request_id, buyer_phone) {
           { display_name: 'Location', value: request.location_address }
         ]
       },
-      callback_url: `${process.env.APP_URL}/api/payments/verify`
+      callback_url: `${APP_URL}/api/payments/verify`
     },
     { headers: { Authorization: `Bearer ${process.env.PAYSTACK_SECRET_KEY}` } }
   )
@@ -185,11 +188,11 @@ export default async function paymentRoutes(fastify) {
 
     try {
       const result = await fulfillPayment(reference, fastify)
-      if (!result.ok) return reply.redirect(`${process.env.APP_URL}/api/payments/error`)
-      return reply.redirect(`${process.env.APP_URL}/api/payments/success?ref=${reference}`)
+      if (!result.ok) return reply.redirect(`${APP_URL}/api/payments/error`)
+      return reply.redirect(`${APP_URL}/api/payments/success?ref=${reference}`)
     } catch (err) {
       fastify.log.error(err)
-      return reply.redirect(`${process.env.APP_URL}/api/payments/error`)
+      return reply.redirect(`${APP_URL}/api/payments/error`)
     }
   })
 

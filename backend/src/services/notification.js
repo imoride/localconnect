@@ -113,7 +113,8 @@ async function sendSMS(phone, message) {
 }
 
 function buildPaymentLink(buyer, jobId) {
-  return `${process.env.APP_URL}/api/payments/pay?job=${jobId}&phone=${buyer.phone}`
+  const base = process.env.APP_URL || 'https://localconnect-779p.onrender.com'
+  return `${base}/api/payments/pay?job=${jobId}&phone=${buyer.phone}`
 }
 
 function formatPhoneForWhatsApp(phone) {
