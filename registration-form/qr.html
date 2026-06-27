@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>LocalConnect — Scan to Chat</title>
+<link rel="icon" href="logo.png">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif}
+  body{background:linear-gradient(160deg,#16357d 0%,#1e50c8 60%,#1fa83c 150%);min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;color:#fff}
+  .card{background:#fff;color:#16213e;border-radius:22px;padding:26px 24px;max-width:380px;width:100%;text-align:center;box-shadow:0 16px 48px rgba(0,0,0,.3)}
+  .logo{width:110px;height:110px;object-fit:contain;margin:0 auto 8px;display:block}
+  h1{font-size:1.15rem;font-weight:800;color:#16357d}
+  .sub{color:#555;font-size:.86rem;margin:4px 0 16px}
+  #qr{display:flex;justify-content:center;padding:14px;background:#fff;border:2px solid #eef1ff;border-radius:16px;width:fit-content;margin:0 auto}
+  #qr img,#qr canvas{display:block}
+  .phone{margin-top:16px;font-size:1.25rem;font-weight:800;color:#16357d;letter-spacing:.5px}
+  .tag{color:#1fa83c;font-weight:700;font-size:.82rem;margin-top:2px}
+  .note{margin-top:16px;font-size:.78rem;color:#888;line-height:1.5}
+</style>
+</head>
+<body>
+  <div class="card">
+    <img class="logo" src="logo.png" alt="LocalConnect" onerror="this.style.display='none'">
+    <h1>Scan to chat on WhatsApp</h1>
+    <p class="sub">Find trusted local services near you</p>
+    <div id="qr"></div>
+    <div class="phone">+234 802 099 2940</div>
+    <div class="tag">LocalConnect · Trusted Services Nearby</div>
+    <p class="note">To use this on your T-shirt or flyer: long-press (phone) or right-click (computer) the QR above and choose <b>Save image</b>, or take a screenshot.</p>
+  </div>
+
+<script>
+  // Scanning this opens WhatsApp with a message pre-typed
+  var waLink = "https://wa.me/2348020992940?text=Hi%20LocalConnect%2C%20I%20want%20to%20find%20a%20service";
+  new QRCode(document.getElementById("qr"), {
+    text: waLink,
+    width: 240,
+    height: 240,
+    colorDark: "#16357d",
+    colorLight: "#ffffff",
+    correctLevel: QRCode.CorrectLevel.H
+  });
+</script>
+</body>
+</html>
