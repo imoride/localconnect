@@ -5,6 +5,17 @@ import { sendMessage, sendButtons, sendDocument } from './whatsapp.js'
 
 const NAIRA = n => '₦' + Number(n || 0).toLocaleString('en-NG')
 
+// Public page where anyone can confirm a receipt is genuine.
+const VERIFY_URL = (process.env.REGISTRATION_URL || 'https://localconnect-registration.onrender.com') + '/verify.html'
+
+// Random anti-forgery code (no ambiguous characters)
+function randomCode(len = 5) {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
+  let s = ''
+  for (let i = 0; i < len; i++) s += chars[Math.floor(Math.random() * chars.length)]
+  return s
+}
+
 // ── ENTRY: vendor types RECEIPT / INVOICE ───────────────────────────────────────
 // Only registered vendors can issue receipts. Returns true if it handled the msg.
 export async function startReceiptFlow(phone, sessions, docType = 'RECEIPT') {
@@ -107,22 +118,24 @@ async function finalizeReceipt(phone, r) {
   const subtotal = r.items.reduce((s, i) => s + i.amount, 0)
   const total = Math.max(0, subtotal - (r.discount || 0))
 
-  // Human-friendly receipt number
+  // Human-friendly receipt number + a random verify code (anti-forgery)
   let receiptNo = 'LC-RC-' + Date.now().toString().slice(-5)
   const { data: noData } = await supabase.rpc('next_receipt_no')
   if (noData) receiptNo = noData
+  const verifyCode = randomCode(5)
+  const fullCode = `${receiptNo}-${verifyCode}`
 
   const note = await aiNote(r, total)
 
-  // Save record (transaction tracking + complaint evidence)
+  // Save record (transaction tracking + complaint evidence + verification)
   const { data: row } = await supabase.from('receipts').insert({
-    receipt_no: receiptNo, vendor_id: r.vendorId, vendor_phone: r.vendorPhone,
+    receipt_no: receiptNo, verify_code: verifyCode, vendor_id: r.vendorId, vendor_phone: r.vendorPhone,
     vendor_name: r.vendorName, customer_name: r.customer, doc_type: r.docType,
     items: r.items, subtotal, discount: r.discount || 0, total
   }).select().single()
 
   // Build the PDF and upload it
-  const pdf = await buildPdfBuffer({ ...r, subtotal, total, receiptNo, note })
+  const pdf = await buildPdfBuffer({ ...r, subtotal, total, receiptNo, fullCode, verifyUrl: VERIFY_URL, note })
   let pdfUrl = null
   const path = `${r.vendorPhone}/${receiptNo}.pdf`
   const { error: upErr } = await supabase.storage.from('receipts')
@@ -133,7 +146,7 @@ async function finalizeReceipt(phone, r) {
   }
 
   // 1) Instant text version (always works, easy to forward)
-  await sendMessage(phone, textReceipt({ ...r, subtotal, total, receiptNo, note }))
+  await sendMessage(phone, textReceipt({ ...r, subtotal, total, receiptNo, fullCode, verifyUrl: VERIFY_URL, note }))
 
   // 2) Branded PDF as a downloadable WhatsApp document
   if (pdfUrl) {
@@ -145,9 +158,9 @@ async function finalizeReceipt(phone, r) {
     `Done! ✅ Forward the ${r.docType.toLowerCase()} above to your customer.\n\nTo make another, type *RECEIPT*. Type *MENU* for the main menu.`)
 }
 
-function textReceipt({ docType, vendorName, vendorPhone, customer, items, subtotal, discount, total, receiptNo, note }) {
+function textReceipt({ docType, vendorName, vendorPhone, customer, items, subtotal, discount, total, fullCode, verifyUrl, note }) {
   const lines = items.map(i => `• ${i.name} ×${i.qty} — ${NAIRA(i.amount)}`).join('\n')
-  return `*${docType === 'INVOICE' ? 'INVOICE' : 'RECEIPT'}*  ${receiptNo}\n` +
+  return `*${docType === 'INVOICE' ? 'INVOICE' : 'RECEIPT'}*  ${fullCode}\n` +
     `${new Date().toLocaleString('en-NG', { dateStyle: 'medium', timeStyle: 'short' })}\n\n` +
     `*${vendorName}*\n${vendorPhone}\n\n` +
     `Billed to: *${customer}*\n` +
@@ -156,6 +169,7 @@ function textReceipt({ docType, vendorName, vendorPhone, customer, items, subtot
     (discount ? `Discount: -${NAIRA(discount)}\n` : '') +
     `*TOTAL: ${NAIRA(total)}*\n\n` +
     (note ? `_${note}_\n\n` : '') +
+    `✅ Verify this is genuine: ${verifyUrl}\nCode: ${fullCode}\n\n` +
     `Powered by LocalConnect`
 }
 
@@ -167,9 +181,21 @@ function buildPdfBuffer(data) {
     doc.on('end', () => resolve(Buffer.concat(chunks)))
     doc.on('error', reject)
 
-    const { docType, vendorName, vendorPhone, customer, items, subtotal, discount, total, receiptNo, note } = data
+    const { docType, vendorName, vendorPhone, customer, items, subtotal, discount, total, receiptNo, fullCode, verifyUrl, note } = data
     const accent = '#16213e', blue = '#4361ee'
     const left = 50, right = 545
+
+    // Faint diagonal watermark across the whole page (anti-forgery)
+    doc.save()
+    doc.rotate(-32, { origin: [297, 421] })
+    doc.fontSize(46).font('Helvetica-Bold').fillColor('#1e50c8').opacity(0.06)
+    for (let wy = -120; wy < 1000; wy += 120) {
+      for (let wx = -150; wx < 720; wx += 250) {
+        doc.text('LocalConnect', wx, wy, { lineBreak: false })
+      }
+    }
+    doc.opacity(1).restore()
+    doc.fillColor('#111827')
 
     // Header band
     doc.rect(0, 0, 595, 90).fill(accent)
@@ -182,7 +208,7 @@ function buildPdfBuffer(data) {
     // Meta
     let y = 115
     doc.fontSize(10).font('Helvetica').fill('#6b7280')
-      .text(`No: ${receiptNo}`, left, y)
+      .text(`No: ${fullCode || receiptNo}`, left, y)
       .text(new Date().toLocaleString('en-NG', { dateStyle: 'long', timeStyle: 'short' }), left, y + 14)
 
     // Vendor / customer
@@ -231,9 +257,11 @@ function buildPdfBuffer(data) {
       doc.font('Helvetica-Oblique').fontSize(10).fill('#6b7280').text(note, left, y, { width: right - left })
     }
 
-    // Footer
+    // Verification line + footer
+    doc.font('Helvetica-Bold').fontSize(9).fill('#16a34a')
+      .text(`Verify this receipt is genuine at ${verifyUrl || ''}   Code: ${fullCode || receiptNo}`, left, 758, { width: right - left, align: 'center' })
     doc.font('Helvetica').fontSize(9).fill('#9ca3af')
-      .text('Powered by LocalConnect — keep this document for your records.', left, 770, { width: right - left, align: 'center' })
+      .text('Powered by LocalConnect — keep this document for your records.', left, 776, { width: right - left, align: 'center' })
 
     doc.end()
   })

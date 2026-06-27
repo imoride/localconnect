@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>LocalConnect — Verify a Receipt</title>
+<link rel="icon" href="logo.png">
+<style>
+  *{box-sizing:border-box;margin:0;padding:0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif}
+  body{background:linear-gradient(160deg,#16357d,#1e50c8 70%,#1fa83c 160%);min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;color:#16213e}
+  .card{background:#fff;border-radius:20px;padding:28px 24px;max-width:420px;width:100%;box-shadow:0 16px 48px rgba(0,0,0,.25)}
+  .logo{width:84px;height:84px;object-fit:contain;display:block;margin:0 auto 6px}
+  h1{font-size:1.2rem;font-weight:800;color:#16357d;text-align:center}
+  .sub{color:#666;font-size:.85rem;text-align:center;margin:4px 0 18px}
+  label{font-size:.78rem;font-weight:700;color:#555}
+  input{width:100%;padding:13px;border:1.5px solid #ddd;border-radius:10px;font-size:1rem;margin:6px 0 12px;outline:none;text-transform:uppercase;letter-spacing:.5px}
+  input:focus{border-color:#1e50c8}
+  button{width:100%;padding:14px;background:#1e50c8;color:#fff;border:none;border-radius:10px;font-size:1rem;font-weight:700;cursor:pointer}
+  button:disabled{background:#aaa}
+  .result{margin-top:18px;border-radius:12px;padding:16px;display:none}
+  .result.ok{background:#effaf2;border:1.5px solid #16a34a}
+  .result.bad{background:#fff0f0;border:1.5px solid #ef4444}
+  .result h2{font-size:1.05rem;margin-bottom:8px}
+  .result.ok h2{color:#16a34a}.result.bad h2{color:#ef4444}
+  .row{display:flex;justify-content:space-between;font-size:.85rem;padding:4px 0;border-bottom:1px dashed #e5e7eb}
+  .row b{color:#16213e}
+  .muted{color:#888;font-size:.78rem;text-align:center;margin-top:14px}
+</style>
+</head>
+<body>
+  <div class="card">
+    <img class="logo" src="logo.png" alt="LocalConnect" onerror="this.style.display='none'">
+    <h1>Verify a Receipt</h1>
+    <p class="sub">Enter the code on a LocalConnect receipt to confirm it is genuine.</p>
+
+    <label>Receipt code</label>
+    <input id="code" placeholder="e.g. LC-RC-00042-7K9X3" autocomplete="off">
+    <button id="btn" onclick="check()">Verify</button>
+
+    <div class="result" id="result"></div>
+    <p class="muted">A genuine receipt will show its real details. A fake code will not be found.</p>
+  </div>
+
+<script>
+  const API_BASE = 'https://localconnect-779p.onrender.com'
+  const NAIRA = n => '₦' + Number(n||0).toLocaleString('en-NG')
+
+  // Pre-fill from ?code= in the URL
+  const params = new URLSearchParams(location.search)
+  if (params.get('code')) { document.getElementById('code').value = params.get('code'); check() }
+
+  async function check(){
+    const code = document.getElementById('code').value.trim()
+    const res = document.getElementById('result')
+    const btn = document.getElementById('btn')
+    if (!code) { res.style.display='none'; return }
+    btn.disabled = true; btn.textContent = 'Checking...'
+    try {
+      const r = await fetch(`${API_BASE}/api/receipts/verify?code=${encodeURIComponent(code)}`)
+      const d = await r.json()
+      if (d.valid){
+        res.className = 'result ok'
+        res.innerHTML = `<h2>✅ Genuine LocalConnect ${d.type === 'INVOICE' ? 'Invoice' : 'Receipt'}</h2>
+          <div class="row"><span>Receipt No</span><b>${d.receipt_no}</b></div>
+          <div class="row"><span>Vendor</span><b>${d.vendor || '—'}</b></div>
+          <div class="row"><span>Customer</span><b>${d.customer || '—'}</b></div>
+          <div class="row"><span>Total</span><b>${NAIRA(d.total)}</b></div>
+          <div class="row"><span>Issued</span><b>${new Date(d.date).toLocaleString('en-NG')}</b></div>`
+      } else {
+        res.className = 'result bad'
+        res.innerHTML = `<h2>⚠️ Not Found</h2><p style="font-size:.86rem;color:#7f1d1d">This code does not match any receipt in the LocalConnect system. Treat it as <b>fake</b>.</p>`
+      }
+      res.style.display = 'block'
+    } catch {
+      res.className = 'result bad'; res.style.display='block'
+      res.innerHTML = `<h2>Could not check</h2><p style="font-size:.86rem">Please check your connection and try again.</p>`
+    }
+    btn.disabled = false; btn.textContent = 'Verify'
+  }
+  document.getElementById('code').addEventListener('keydown', e => { if(e.key==='Enter') check() })
+</script>
+</body>
+</html>
