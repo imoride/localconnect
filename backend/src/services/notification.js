@@ -113,7 +113,9 @@ async function sendSMS(phone, message) {
 }
 
 function buildPaymentLink(buyer, jobId) {
-  const base = process.env.APP_URL || 'https://localconnect-779p.onrender.com'
+  // Live API is at -779p; correct a blank or the old wrong (-api) domain.
+  let base = (process.env.APP_URL || '').trim().replace(/\/+$/, '')
+  if (!base || base.includes('localconnect-api.onrender.com')) base = 'https://localconnect-779p.onrender.com'
   return `${base}/api/payments/pay?job=${jobId}&phone=${buyer.phone}`
 }
 
