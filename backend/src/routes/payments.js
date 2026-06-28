@@ -7,10 +7,10 @@ const PAYSTACK_BASE = 'https://api.paystack.co'
 // Public base URL for buyer-facing links and Paystack redirects. The live API
 // is at localconnect-779p; correct a blank or the old wrong (-api) domain so the
 // pay link and post-payment redirects can never point to a dead address.
-const LIVE_API = 'https://localconnect-779p.onrender.com'
+const LIVE_API = 'https://api.joinlocalconnect.com'
 function resolveAppUrl(raw) {
   let u = (raw || '').trim().replace(/\/+$/, '')
-  if (!u || u.includes('localconnect-api.onrender.com')) u = LIVE_API
+  if (!u || u.includes('localconnect-api.onrender.com') || u.includes('localconnect-779p.onrender.com')) u = LIVE_API
   return u
 }
 const APP_URL = resolveAppUrl(process.env.APP_URL)

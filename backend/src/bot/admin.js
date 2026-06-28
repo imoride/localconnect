@@ -104,7 +104,7 @@ export async function handleAdminCommand(phone, text) {
     await sendMessage(phone, `${vendor.full_name} has been rejected. Their record and media are kept for investigation.`)
 
     await sendMessage(vendor.phone,
-      `Hi ${vendor.full_name.split(' ')[0]},\n\nUnfortunately your LocalConnect vendor application was not approved at this time.\n\nThis may be due to incomplete information or unclear photos/video.\n\nYou can re-apply with better photos and a clearer video introduction:\n${process.env.APP_URL?.replace('api', 'registration') || 'https://localconnect-registration.onrender.com'}`)
+      `Hi ${vendor.full_name.split(' ')[0]},\n\nUnfortunately your LocalConnect vendor application was not approved at this time.\n\nThis may be due to incomplete information or unclear photos/video.\n\nYou can re-apply with better photos and a clearer video introduction:\n${(process.env.REGISTRATION_URL || 'https://www.joinlocalconnect.com') + '/register.html'}`)
     return true
   }
 

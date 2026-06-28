@@ -11,7 +11,7 @@ import { STATES, STATE_CENTERS, LGAS_BY_STATE, stateTitle } from '../data/nigeri
 const sessions = new Map()
 
 // Set REGISTRATION_URL in the environment to your live vendor-registration site.
-const REG_URL = process.env.REGISTRATION_URL || 'https://localconnect-registration.onrender.com'
+const REG_URL = (process.env.REGISTRATION_URL || 'https://www.joinlocalconnect.com') + '/register.html'
 
 // Branded banner shown on the welcome message. Defaults to the logo hosted on
 // the registration site; override with WELCOME_BANNER_URL for a wide banner.

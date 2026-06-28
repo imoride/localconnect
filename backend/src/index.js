@@ -27,7 +27,7 @@ app.addContentTypeParser('application/json', { parseAs: 'buffer' }, (req, body, 
 // Allowed browser origins (the static front-ends). Webhooks are server-to-server
 // and unaffected by CORS.
 const ALLOWED_ORIGINS = (process.env.ALLOWED_ORIGINS ||
-  'https://localconnect-registration.onrender.com,https://localconnect-admin.onrender.com')
+  'https://www.joinlocalconnect.com,https://joinlocalconnect.com,https://admin.joinlocalconnect.com,https://localconnect-registration.onrender.com,https://localconnect-admin.onrender.com')
   .split(',').map(o => o.trim()).filter(Boolean)
 
 await app.register(cors, {

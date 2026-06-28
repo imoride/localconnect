@@ -6,7 +6,7 @@ import { sendMessage, sendButtons, sendDocument } from './whatsapp.js'
 const NAIRA = n => '₦' + Number(n || 0).toLocaleString('en-NG')
 
 // Public page where anyone can confirm a receipt is genuine.
-const VERIFY_URL = (process.env.REGISTRATION_URL || 'https://localconnect-registration.onrender.com') + '/verify.html'
+const VERIFY_URL = (process.env.REGISTRATION_URL || 'https://www.joinlocalconnect.com') + '/verify.html'
 
 // Random anti-forgery code (no ambiguous characters)
 function randomCode(len = 5) {
