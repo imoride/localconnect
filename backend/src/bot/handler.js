@@ -483,11 +483,33 @@ async function handleServiceSelect(phone, rowId, session) {
     return
   }
 
-  let serviceLabel = rowId
+  // A location-confirmation button can land here if the buyer scrolls up and taps
+  // a button on an OLDER message after the flow has moved on. Route it to the
+  // location handler instead of mistaking the button id for a service name.
+  if (rowId === 'loc_use' || rowId === 'loc_gps' || rowId === 'loc_change') {
+    await handleConfirmLocation(phone, rowId, session)
+    return
+  }
+
+  let serviceLabel = null
   const { byCat } = await getCatalog()
   for (const services of Object.values(byCat)) {
     const found = services.find(s => s.id === rowId)
     if (found) { serviceLabel = found.title; break }
+  }
+
+  // Unknown id (e.g. a stale button tap from a previous message) — re-show the
+  // current list rather than echoing the raw id back to the user.
+  if (!serviceLabel) {
+    const cat = session.data?.category
+    if (cat && byCat[cat]) {
+      await renderServices(phone, cat, 0)
+      sessions.set(phone, { ...session, step: 'selecting_service', pager: { kind: 'service', page: 0, ctx: cat } })
+    } else {
+      await renderCategories(phone, 0)
+      sessions.set(phone, { step: 'selecting_category', data: {}, pager: { kind: 'category', page: 0 } })
+    }
+    return
   }
 
   await promptLocation(phone, { step: 'selecting_service', data: { ...session.data, serviceType: rowId, serviceLabel } })
