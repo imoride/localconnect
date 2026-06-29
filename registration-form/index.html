@@ -16,8 +16,9 @@
   body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:var(--ink);background:var(--bg);overflow-x:hidden;line-height:1.5}
 
   /* ---------- animated hero background ---------- */
-  .hero{position:relative;min-height:100svh;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:32px 22px 64px;overflow:hidden;
+  .hero{position:relative;min-height:100svh;display:flex;flex-direction:column;align-items:stretch;text-align:center;padding:0 0 60px;overflow:hidden;
     background:linear-gradient(160deg,#0f2a63 0%,#16357d 38%,#1e50c8 78%,#1aa33b 150%)}
+  .hero-inner{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:18px 22px 0;width:100%}
   .blob{position:absolute;border-radius:50%;filter:blur(60px);opacity:.55;pointer-events:none;animation:drift 14s ease-in-out infinite}
   .blob.b1{width:340px;height:340px;background:#2b6bff;top:-80px;left:-60px}
   .blob.b2{width:300px;height:300px;background:#28c24e;bottom:-70px;right:-50px;animation-delay:-4s}
@@ -25,10 +26,11 @@
   @keyframes drift{0%,100%{transform:translate(0,0) scale(1)}33%{transform:translate(30px,-24px) scale(1.08)}66%{transform:translate(-22px,18px) scale(.95)}}
   .grain{position:absolute;inset:0;background-image:radial-gradient(rgba(255,255,255,.06) 1px,transparent 1px);background-size:22px 22px;opacity:.5;pointer-events:none}
 
-  .nav{position:absolute;top:0;left:0;right:0;display:flex;align-items:center;justify-content:space-between;padding:16px 20px;z-index:5}
-  .nav .brand{display:flex;align-items:center;gap:9px;color:#fff;font-weight:800;letter-spacing:.2px}
-  .nav .brand img{width:34px;height:34px;border-radius:9px;background:#fff;padding:3px}
-  .nav a.signin{color:#dfe8ff;text-decoration:none;font-size:.84rem;font-weight:600;border:1.5px solid rgba(255,255,255,.45);padding:8px 14px;border-radius:30px;transition:.2s;white-space:nowrap}
+  .nav{position:relative;width:100%;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:14px 16px;z-index:5}
+  .nav .brand{display:flex;align-items:center;gap:8px;color:#fff;font-weight:800;letter-spacing:.2px;font-size:1.02rem;min-width:0}
+  .nav .brand img{width:32px;height:32px;border-radius:9px;background:#fff;padding:3px;flex:0 0 auto}
+  .nav .brand span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .nav a.signin{flex:0 0 auto;color:#dfe8ff;text-decoration:none;font-size:.8rem;font-weight:700;border:1.5px solid rgba(255,255,255,.45);padding:8px 13px;border-radius:30px;transition:.2s;white-space:nowrap}
   .nav a.signin:hover{background:#fff;color:var(--navy)}
 
   .reveal{opacity:0;transform:translateY(22px);animation:rise .8s cubic-bezier(.2,.7,.2,1) forwards}
@@ -155,9 +157,10 @@
 
     <nav class="nav">
       <div class="brand"><img src="logo.png" alt=""><span>LocalConnect</span></div>
-      <a class="signin" href="register.html">Sign up as a vendor</a>
+      <a class="signin" href="register.html">Vendor sign-up</a>
     </nav>
 
+    <div class="hero-inner">
     <div class="logo-wrap reveal d1">
       <div class="logo-glow"></div>
       <img class="logo" src="logo.png" alt="LocalConnect logo">
@@ -185,6 +188,7 @@
       <span><b class="dot">●</b> Secure payments</span>
       <span><b class="dot">●</b> Real receipts</span>
     </div>
+    </div><!-- /hero-inner -->
 
     <a class="scroll-cue" href="#how"><span>See how it works</span><span class="chev"></span></a>
   </header>

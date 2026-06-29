@@ -1,3 +1,4 @@
+import crypto from 'crypto'
 import { sendMessageOrThrow as sendWhatsApp, sendOtpTemplate } from '../bot/whatsapp.js'
 import { supabase } from '../db/supabase.js'
 
@@ -68,7 +69,7 @@ export default async function authRoutes(fastify) {
     state.count += 1
     rateState.set(formatted, state)
 
-    const otp = Math.floor(100000 + Math.random() * 900000).toString()
+    const otp = crypto.randomInt(100000, 1000000).toString()
     const otpExpiresAt = new Date(now + OTP_TTL_MS).toISOString()
 
     // Persist the code (keep any existing verified_until untouched)

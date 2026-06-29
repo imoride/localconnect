@@ -1,6 +1,7 @@
 import Fastify from 'fastify'
 import cors from '@fastify/cors'
 import multipart from '@fastify/multipart'
+import crypto from 'crypto'
 import 'dotenv/config'
 import { handleIncomingMessage } from './bot/handler.js'
 import vendorRoutes from './routes/vendors.js'
@@ -64,11 +65,39 @@ app.get('/webhook', async (req, reply) => {
   return reply.status(403).send('Forbidden')
 })
 
+// Verify that a POST /webhook really came from Meta. Meta signs the raw request
+// body with an HMAC-SHA256 keyed by the app secret and sends it as the
+// X-Hub-Signature-256 header. Without this check, anyone who knows the webhook
+// URL could forge a message — including one that appears to come from an admin
+// phone number — and trigger admin commands. Enforced when META_APP_SECRET is
+// set; if it is not configured yet we log a loud warning but still accept, so
+// the live bot is never silently broken before the secret is added.
+const META_APP_SECRET = process.env.META_APP_SECRET || process.env.WHATSAPP_APP_SECRET || ''
+function metaSignatureValid(req) {
+  if (!META_APP_SECRET) {
+    console.warn('⚠️  META_APP_SECRET is not set — webhook requests are NOT being verified. Set it ASAP.')
+    return true // not configured: allow but warn
+  }
+  const sig = req.headers['x-hub-signature-256']
+  if (!sig || !req.rawBody) return false
+  const expected = 'sha256=' + crypto.createHmac('sha256', META_APP_SECRET).update(req.rawBody).digest('hex')
+  const a = Buffer.from(sig)
+  const b = Buffer.from(expected)
+  if (a.length !== b.length) return false
+  return crypto.timingSafeEqual(a, b)
+}
+
 // Meta webhook — incoming WhatsApp messages land here
 app.post('/webhook', {
   config: { rawBody: true }
 }, async (req, reply) => {
   try {
+    // Reject forged requests before processing anything
+    if (!metaSignatureValid(req)) {
+      console.warn('Rejected webhook with invalid/missing signature from', req.ip)
+      return reply.status(401).send({ error: 'Invalid signature' })
+    }
+
     const body = req.body
     if (body?.object !== 'whatsapp_business_account') return reply.status(404).send()
 

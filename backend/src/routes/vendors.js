@@ -258,7 +258,7 @@ export default async function vendorRoutes(fastify) {
     }
 
     const first = (v.full_name || '').split(' ')[0]
-    const regUrl = process.env.REGISTRATION_URL || 'https://localconnect-registration.onrender.com'
+    const regUrl = (process.env.REGISTRATION_URL || 'https://www.joinlocalconnect.com') + '/register.html'
     let msg = null
     if (action === 'rejected' && v.is_rejected && !v.is_banned) {
       msg = `Hi ${first}, thank you for applying to *LocalConnect*. Unfortunately your vendor application was *not approved* this time — usually due to unclear photos or an incomplete video introduction.\n\nYou are welcome to re-apply with clearer details here:\n${regUrl}`
