@@ -112,10 +112,13 @@ export default async function vendorRoutes(fastify) {
 
     // Store the KYC media in the vendor-media bucket
     const folder = `${formattedPhone}-${Date.now()}`
-    const [photo_url, video_url, voice_note_url] = await Promise.all([
+    const [photo_url, video_url, voice_note_url, business_photo_url] = await Promise.all([
       uploadMedia(folder, 'photo', uploads.photo, fastify),
       uploadMedia(folder, 'video', uploads.video, fastify),
-      uploadMedia(folder, 'voice', uploads.voice_note, fastify)
+      uploadMedia(folder, 'voice', uploads.voice_note, fastify),
+      // Optional: a photo of the shop / vehicle / product. The face photo above
+      // is still required for everyone — this is extra context, not a substitute.
+      uploadMedia(folder, 'business', uploads.business_photo, fastify)
     ])
 
     let parsedDevice = null
@@ -145,6 +148,7 @@ export default async function vendorRoutes(fastify) {
         photo_url,
         video_url,
         voice_note_url,
+        business_photo_url,
         location: locationPoint,
         latitude: lat,
         longitude: lng,

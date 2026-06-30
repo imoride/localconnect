@@ -154,11 +154,20 @@
     <div class="card">
       <h2>4. Identity Verification</h2>
 
-      <label>Passport Photograph <span class="required">*</span></label>
+      <label>Your Face / Passport Photo <span class="required">*</span></label>
+      <p class="note">A clear photo of <b>YOUR FACE</b> — this confirms who you are. Required for <b>everyone</b>, including shops, restaurants, hotels and drivers. (Your shop, car or product goes in the next box.)</p>
       <div class="file-upload" id="photo-upload-box" onclick="document.getElementById('photo-input').click()">
         <input type="file" id="photo-input" name="photo" accept="image/*" onchange="handleFileSelect('photo-input','photo-upload-box','photo-label')">
         <div class="icon">📷</div>
-        <p id="photo-label">Tap to upload your passport photo</p>
+        <p id="photo-label">Tap to upload a clear photo of your face</p>
+      </div>
+
+      <label style="margin-top:14px">Photo of your Shop, Vehicle or Product</label>
+      <p class="note">Optional but recommended — e.g. your shop front, your car/bike, or your food/work. This builds trust with customers. (This does <b>not</b> replace your face photo above.)</p>
+      <div class="file-upload" id="business-photo-upload-box" onclick="document.getElementById('business-photo-input').click()">
+        <input type="file" id="business-photo-input" name="business_photo" accept="image/*" onchange="handleFileSelect('business-photo-input','business-photo-upload-box','business-photo-label')">
+        <div class="icon">🏪</div>
+        <p id="business-photo-label">Tap to add your shop / vehicle / product photo</p>
       </div>
 
       <label style="margin-top:14px">Short Video Introduction <span class="required">*</span></label>
@@ -778,6 +787,8 @@
     services.forEach(s => formData.append('services', s))
 
     formData.append('photo', photoFile)
+    const businessPhotoFile = document.getElementById('business-photo-input').files[0]
+    if (businessPhotoFile) formData.append('business_photo', businessPhotoFile)
     if (recordedVideoBlob) formData.append('video', recordedVideoBlob, 'intro.webm')
     else if (videoFile) formData.append('video', videoFile)
 

@@ -1413,7 +1413,7 @@ async function viewVendor(id) {
 
     <div class="modal-field"><label>Verification checklist</label>
       <p style="line-height:1.9">
-        ${tick(!!v.photo_url)} Passport photo &nbsp; ${tick(!!v.video_url)} Intro video &nbsp; ${tick(!!v.voice_note_url)} Voice note<br>
+        ${tick(!!v.photo_url)} Face photo &nbsp; ${tick(!!v.video_url)} Intro video &nbsp; ${tick(!!v.business_photo_url)} Shop/vehicle photo &nbsp; ${tick(!!v.voice_note_url)} Voice note<br>
         ${tick(!!v.latitude)} GPS location &nbsp; ${tick(!!v.phone_verified)} Phone verified &nbsp; ${tick(!!v.nin)} NIN provided
       </p>
     </div>
@@ -1424,7 +1424,8 @@ async function viewVendor(id) {
     <div class="modal-field"><label>NIN</label><p class="mono">${v.nin || 'Not provided'}</p></div>
     <div class="modal-field"><label>Rating</label><p>${v.rating||0} ⭐ (${v.total_reviews||0} reviews, ${v.total_jobs||0} jobs)</p></div>
     <div class="modal-field"><label>Registered</label><p>${new Date(v.created_at).toLocaleString('en-NG')}</p></div>
-    ${v.photo_url ? `<div class="modal-field"><label>Passport photo (full)</label><a href="${v.photo_url}" target="_blank"><img src="${v.photo_url}" style="width:100%;border-radius:8px;margin-top:4px" alt="passport"></a></div>` : ''}
+    ${v.photo_url ? `<div class="modal-field"><label>Face photo (full)</label><a href="${v.photo_url}" target="_blank"><img src="${v.photo_url}" style="width:100%;border-radius:8px;margin-top:4px" alt="face"></a></div>` : ''}
+    ${v.business_photo_url ? `<div class="modal-field"><label>Shop / Vehicle / Product photo</label><a href="${v.business_photo_url}" target="_blank"><img src="${v.business_photo_url}" style="width:100%;border-radius:8px;margin-top:4px" alt="business"></a></div>` : ''}
     ${v.video_url ? `<div class="modal-field"><label>Video Introduction</label><video controls style="width:100%;border-radius:8px;margin-top:4px" src="${v.video_url}"></video></div>` : ''}
     ${v.voice_note_url ? `<div class="modal-field"><label>Voice Note</label><audio controls style="width:100%;margin-top:4px" src="${v.voice_note_url}"></audio></div>` : ''}
 
