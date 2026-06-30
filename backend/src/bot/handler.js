@@ -438,11 +438,19 @@ async function renderLgas(phone, stateId, page) {
 async function renderVendors(phone, session, page) {
   const candidates = session.data.candidates || []
   const { slice, hasMore } = paginate(candidates, page)
-  const rows = slice.map(v => ({
-    id: `v::${v.id}`,
-    title: v.full_name?.slice(0, 24) || 'Vendor',
-    description: `${v.rating > 0 ? '⭐' + v.rating : 'New'} · ${v.distance_km != null ? v.distance_km.toFixed(1) + 'km' : ''}${v.nin_verified ? ' · ✅' : ''}`
-  }))
+  const rows = slice.map(v => {
+    const bits = [
+      v.rating > 0 ? '⭐' + v.rating : 'New',
+      v.distance_km != null ? v.distance_km.toFixed(1) + 'km' : null,
+      v.place || null,
+      v.nin_verified ? '✅' : null
+    ].filter(Boolean)
+    return {
+      id: `v::${v.id}`,
+      title: v.full_name?.slice(0, 24) || 'Vendor',
+      description: bits.join(' · ').slice(0, 72)
+    }
+  })
   withNav(rows, { hasMore })
   await sendList(phone, `Choose a *${session.data.serviceLabel}* — these are available near you. The one you pick gets the job.`,
     'Choose Vendor', [{ title: 'Available Vendors', rows }])
@@ -706,6 +714,20 @@ async function showVendors(phone, session) {
       `We couldn't find any *${serviceLabel}* vendor around *${locationText}* yet — we searched your area and widened across the state.\n\nWe've noted your request and will alert you the moment one is available near you. Type *MENU* to search a different service.`)
     return
   }
+
+  // Attach each vendor's place name (e.g. "Naze, Imo") so the buyer can see
+  // WHERE a match is, not just how many km away — especially when the nearest
+  // available vendor is in another town after the radius widened.
+  try {
+    const ids = vendors.map(v => v.id)
+    const { data: places } = await supabase
+      .from('vendors').select('id, area, city, state').in('id', ids)
+    const byId = Object.fromEntries((places || []).map(p => [p.id, p]))
+    for (const v of vendors) {
+      const p = byId[v.id]
+      if (p) v.place = [p.area || p.city, p.state].filter(Boolean).join(', ')
+    }
+  } catch { /* place is optional — never block the match on it */ }
 
   const data = { ...session.data, candidates: vendors }
   sessions.set(phone, { step: 'selecting_vendor', data, pager: { kind: 'vendor', page: 0 } })
