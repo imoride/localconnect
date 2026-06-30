@@ -1120,6 +1120,7 @@ function renderVendors(data) {
           ? `<button class="btn-reject" onclick="deactivateVendor('${v.id}','${v.full_name}')">Suspend</button>`
           : `<button class="btn-approve" onclick="approveVendor('${v.id}','${v.full_name}')">Activate</button>`}
       ${!v.is_banned ? `<button class="btn-reject" onclick="banVendor('${v.id}','${v.full_name}')" title="Scammer — silent, evidence kept">⛔ Ban</button>` : ''}
+      ${!v.is_banned ? `<button class="btn-reject" onclick="deleteVendor('${v.id}','${v.full_name}')" title="Permanently delete (non-scammers only)">🗑️</button>` : ''}
     </div></td>
   </tr>`).join('')
 }
@@ -1174,6 +1175,7 @@ function renderDrivers(data) {
           : d.is_active ? `<button class="btn-reject" onclick="deactivateVendor('${d.id}','${d.full_name}')">Suspend</button>`
           : `<button class="btn-approve" onclick="approveVendor('${d.id}','${d.full_name}')">Activate</button>`}
         ${!d.is_banned ? `<button class="btn-reject" onclick="banVendor('${d.id}','${d.full_name}')" title="Scammer — silent">⛔ Ban</button>` : ''}
+        ${!d.is_banned ? `<button class="btn-reject" onclick="deleteVendor('${d.id}','${d.full_name}')" title="Permanently delete (non-scammers only)">🗑️</button>` : ''}
       </div></td>
     </tr>`
   }).join('')
@@ -1183,6 +1185,28 @@ async function forceDriverOffline(id, name) {
   await sb.from('vendors').update({ driver_status: 'offline' }).eq('id', id)
   showToast(`${name} set offline`, 'success')
   loadCurrentPage()
+}
+
+// Permanent delete — for genuine cleanup (test/duplicate/normal vendors). BANNED
+// scammers can NOT be deleted: their record and media stay on file as evidence.
+async function deleteVendor(id, name) {
+  if (!confirm(`PERMANENTLY DELETE ${name}?\n\nThis removes their record and media for good and cannot be undone.\n\nNote: banned scammers cannot be deleted — their evidence is kept. Use BAN for scammers.`)) return
+  // Best-effort: remove their media from storage first.
+  try {
+    const { data: v } = await sb.from('vendors')
+      .select('photo_url, video_url, voice_note_url, business_photo_url, license_photo_url').eq('id', id).maybeSingle()
+    if (v) {
+      const tag = '/vendor-media/'
+      const paths = [v.photo_url, v.video_url, v.voice_note_url, v.business_photo_url, v.license_photo_url]
+        .filter(Boolean).map(u => { const i = u.indexOf(tag); return i >= 0 ? u.slice(i + tag.length) : null }).filter(Boolean)
+      if (paths.length) await sb.storage.from('vendor-media').remove(paths)
+    }
+  } catch {}
+  const { data, error } = await sb.from('vendors').delete().neq('is_banned', true).eq('id', id).select('id')
+  if (error) { showToast('Delete failed: ' + error.message, 'error'); return }
+  if (!data || !data.length) { showToast('Not deleted — banned vendors are kept as evidence', 'error'); return }
+  showToast(`${name} permanently deleted`, 'success')
+  closeModal(); loadCurrentPage()
 }
 
 // ── REQUESTS ──────────────────────────────────────────────────────────────────
