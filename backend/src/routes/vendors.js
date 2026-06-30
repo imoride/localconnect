@@ -283,10 +283,65 @@ export default async function vendorRoutes(fastify) {
   fastify.post('/admin/:id/activate', { preHandler: requireAdmin }, async (req, reply) => {
     await supabase
       .from('vendors')
-      .update({ is_active: true })
+      .update({ is_active: true, is_rejected: false, is_banned: false })
       .eq('id', req.params.id)
 
     return { message: 'Vendor activated successfully' }
+  })
+
+  // Admin: list/search vendors by status (all | active | pending | rejected | banned)
+  fastify.get('/admin/vendors', { preHandler: requireAdmin }, async (req, reply) => {
+    const status = String(req.query.status || 'all').toLowerCase()
+    const q = String(req.query.q || '').trim()
+    let query = supabase.from('vendors').select('*').order('created_at', { ascending: false }).limit(400)
+    if (status === 'active') query = query.eq('is_active', true)
+    else if (status === 'pending') query = query.eq('is_active', false).neq('is_rejected', true).neq('is_banned', true)
+    else if (status === 'rejected') query = query.eq('is_rejected', true)
+    else if (status === 'banned') query = query.eq('is_banned', true)
+    const { data } = await query
+    let rows = data || []
+    if (q) {
+      const ql = q.toLowerCase()
+      rows = rows.filter(v =>
+        (v.full_name || '').toLowerCase().includes(ql) ||
+        (v.phone || '').includes(q) ||
+        (v.area || '').toLowerCase().includes(ql) ||
+        (v.city || '').toLowerCase().includes(ql))
+    }
+    return rows
+  })
+
+  // Admin: list all drivers with their live status / vehicle.
+  fastify.get('/admin/drivers', { preHandler: requireAdmin }, async (req, reply) => {
+    const { data } = await supabase
+      .from('vendors').select('*').eq('is_driver', true)
+      .order('created_at', { ascending: false }).limit(400)
+    return data || []
+  })
+
+  // Admin moderation. We NEVER hard-delete a vendor — their record and media are
+  // kept as fraud evidence. "Remove" = ban (silent), and everything is reversible
+  // via restore.
+  async function setVendorState(id, patch) {
+    const { data } = await supabase.from('vendors').update(patch).eq('id', id).select('id').maybeSingle()
+    return !!data
+  }
+  fastify.post('/admin/:id/reject', { preHandler: requireAdmin }, async (req, reply) => {
+    return (await setVendorState(req.params.id, { is_active: false, is_rejected: true }))
+      ? { ok: true } : reply.code(404).send({ error: 'Vendor not found' })
+  })
+  fastify.post('/admin/:id/suspend', { preHandler: requireAdmin }, async (req, reply) => {
+    return (await setVendorState(req.params.id, { is_active: false }))
+      ? { ok: true } : reply.code(404).send({ error: 'Vendor not found' })
+  })
+  fastify.post('/admin/:id/ban', { preHandler: requireAdmin }, async (req, reply) => {
+    // Silent: a banned scammer is never messaged, and their evidence is kept.
+    return (await setVendorState(req.params.id, { is_active: false, is_banned: true, driver_status: 'offline' }))
+      ? { ok: true } : reply.code(404).send({ error: 'Vendor not found' })
+  })
+  fastify.post('/admin/:id/restore', { preHandler: requireAdmin }, async (req, reply) => {
+    return (await setVendorState(req.params.id, { is_active: true, is_rejected: false, is_banned: false }))
+      ? { ok: true } : reply.code(404).send({ error: 'Vendor not found' })
   })
 
   // Send the "you're approved" WhatsApp message to a vendor. Called by the admin
