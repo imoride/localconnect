@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>LocalConnect Driver — Live Tracking</title>
+<link rel="icon" href="logo.png">
+<style>
+  :root{--navy:#16357d;--blue:#1e50c8;--green:#1fa83c;--gold:#f5b820;--ink:#0e1b3d;--mut:#5a6a8a;--line:#e7ecf6;--bg:#f6f8fd;}
+  *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+  body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;background:var(--bg);color:var(--ink);min-height:100vh;display:flex;flex-direction:column;align-items:center;padding:18px}
+  .card{background:#fff;border:1px solid var(--line);border-radius:20px;max-width:440px;width:100%;padding:24px;box-shadow:0 10px 30px rgba(20,40,90,.06);margin-top:8px}
+  .brand{display:flex;align-items:center;gap:10px;justify-content:center;margin-bottom:6px}
+  .brand img{width:40px;height:40px;border-radius:11px}
+  .brand b{font-size:1.15rem;color:var(--navy);font-weight:800}
+  .who{text-align:center;color:var(--mut);font-size:.9rem;margin-bottom:18px}
+  .who b{color:var(--ink)}
+  .statusbox{border-radius:16px;padding:22px;text-align:center;transition:.25s}
+  .statusbox.on{background:#e8f9ee;border:1px solid #bfe9cc}
+  .statusbox.off{background:#fdecec;border:1px solid #f6cccc}
+  .statusbox.busy{background:#fff6e0;border:1px solid #f2dca0}
+  .dot{width:14px;height:14px;border-radius:50%;display:inline-block;margin-right:8px;vertical-align:middle}
+  .on .dot{background:var(--green);box-shadow:0 0 0 0 rgba(31,168,60,.5);animation:pulse 1.6s infinite}
+  .off .dot{background:#d34b4b}
+  .busy .dot{background:var(--gold)}
+  @keyframes pulse{0%{box-shadow:0 0 0 0 rgba(31,168,60,.5)}70%{box-shadow:0 0 0 12px rgba(31,168,60,0)}100%{box-shadow:0 0 0 0 rgba(31,168,60,0)}}
+  .statusbox h1{font-size:1.5rem;font-weight:800;margin-bottom:4px}
+  .on h1{color:#137a2c}.off h1{color:#b23b3b}.busy h1{color:#a9791a}
+  .statusbox p{font-size:.86rem;color:var(--mut)}
+  .btn{display:block;width:100%;border:none;border-radius:14px;padding:16px;font-size:1.05rem;font-weight:800;cursor:pointer;margin-top:16px;font-family:inherit;color:#fff}
+  .btn.go{background:linear-gradient(135deg,var(--green),#27c24a)}
+  .btn.stop{background:#d34b4b}
+  .warn{background:#fff6e0;border:1px solid #f2dca0;color:#8a6d1a;border-radius:12px;padding:12px 14px;font-size:.84rem;margin-top:16px;display:none}
+  .warn.show{display:block}
+  .meta{text-align:center;color:var(--mut);font-size:.8rem;margin-top:16px;line-height:1.6}
+  .err{background:#fdecec;border:1px solid #f6cccc;color:#b23b3b;border-radius:12px;padding:14px;font-size:.9rem;text-align:center}
+  .tip{background:#eef3ff;border:1px solid #d7e3ff;color:#2a4894;border-radius:12px;padding:12px 14px;font-size:.83rem;margin-top:16px;line-height:1.55}
+</style>
+</head>
+<body>
+  <div class="card" id="card">
+    <div class="brand"><img src="logo.png" alt=""><b>LocalConnect Driver</b></div>
+    <div id="content"><p class="meta">Loading…</p></div>
+  </div>
+
+<script>
+  const API_BASE = 'https://api.joinlocalconnect.com'
+  const token = new URLSearchParams(location.search).get('t')
+  const content = document.getElementById('content')
+
+  let online = false, lastPos = null, sendTimer = null, watchId = null, driver = null
+
+  function err(msg){ content.innerHTML = '<div class="err">'+msg+'</div>' }
+
+  async function api(path, opts){
+    const r = await fetch(API_BASE + path, opts)
+    if(!r.ok) throw new Error('http '+r.status)
+    return r.json()
+  }
+
+  function render(){
+    const status = driver?.status || (online ? 'online' : 'offline')
+    const cls = status === 'online' ? 'on' : status === 'busy' ? 'busy' : 'off'
+    const title = status === 'online' ? 'You are ONLINE' : status === 'busy' ? 'You are ON A TRIP' : 'You are OFFLINE'
+    const sub = status === 'online' ? 'Customers near you can find you now.'
+              : status === 'busy' ? 'Hidden from new requests until you finish.'
+              : 'Go online to start receiving rides.'
+    content.innerHTML =
+      '<div class="who">'+(driver?.name?'<b>'+driver.name+'</b>':'')+(driver?.vehicle?' &middot; '+driver.vehicle:'')+'</div>'
+      + '<div class="statusbox '+cls+'"><h1><span class="dot"></span>'+title+'</h1><p>'+sub+'</p></div>'
+      + '<div class="warn" id="warn">⚠️ Keep this page open and on-screen to stay online. If you minimise it, your location stops updating.</div>'
+      + (online
+          ? '<button class="btn stop" onclick="goOffline()">🔴 Go Offline</button>'
+          : '<button class="btn go" onclick="goOnline()">🟢 Go Online</button>')
+      + '<div class="tip">📡 This is your <b>automatic</b> tracking page. Leave it open while driving and your location updates by itself, just like Uber. You can also reply <b>OFFLINE</b> on WhatsApp anytime.</div>'
+      + '<div class="meta" id="meta"></div>'
+  }
+
+  function setMeta(t){ const m=document.getElementById('meta'); if(m) m.textContent=t }
+
+  function startSending(){
+    if(navigator.geolocation){
+      watchId = navigator.geolocation.watchPosition(
+        p => { lastPos = { lat:p.coords.latitude, lng:p.coords.longitude } },
+        e => { setMeta('Location error: '+e.message+'. Please allow location.') },
+        { enableHighAccuracy:true, maximumAge:5000, timeout:15000 }
+      )
+    }
+    sendTimer = setInterval(sendPing, 10000)
+    sendPing()
+  }
+
+  async function sendPing(){
+    if(!online) return
+    if(!lastPos){ setMeta('Getting your location…'); return }
+    try{
+      const r = await api('/api/drivers/ping', {
+        method:'POST', headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({ token, lat:lastPos.lat, lng:lastPos.lng })
+      })
+      if(r.status) { driver.status = r.status }
+      setMeta('Location updated ' + new Date().toLocaleTimeString())
+    }catch(e){ setMeta('Could not reach server, retrying…') }
+  }
+
+  function goOnline(){
+    if(!navigator.geolocation){ alert('Your phone does not support location.'); return }
+    online = true
+    render(); startSending()
+  }
+
+  async function goOffline(){
+    online = false
+    if(watchId!=null){ navigator.geolocation.clearWatch(watchId); watchId=null }
+    if(sendTimer){ clearInterval(sendTimer); sendTimer=null }
+    try{ await api('/api/drivers/offline', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ token }) }) }catch(e){}
+    if(driver) driver.status='offline'
+    render()
+  }
+
+  document.addEventListener('visibilitychange', () => {
+    const w = document.getElementById('warn')
+    if(w) w.classList.toggle('show', document.hidden && online)
+  })
+
+  ;(async () => {
+    if(!token){ err('This link is missing its code. Please reply <b>LINK</b> to the LocalConnect WhatsApp to get your driver link.'); return }
+    try{
+      driver = await api('/api/drivers/me?t='+encodeURIComponent(token))
+      online = driver.status === 'online' || driver.status === 'busy'
+      render()
+      if(online) startSending()
+    }catch(e){
+      err('This driver link is invalid or your profile is not active yet. If you just registered, wait for approval. Otherwise reply <b>LINK</b> on WhatsApp for a fresh link.')
+    }
+  })()
+</script>
+</body>
+</html>

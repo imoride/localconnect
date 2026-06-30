@@ -9,6 +9,7 @@ import paymentRoutes from './routes/payments.js'
 import authRoutes from './routes/auth.js'
 import invoiceRoutes from './routes/invoice.js'
 import receiptRoutes from './routes/receipts.js'
+import driverRoutes from './routes/drivers.js'
 
 const app = Fastify({ logger: true })
 
@@ -45,6 +46,7 @@ app.register(paymentRoutes, { prefix: '/api/payments' })
 app.register(authRoutes,    { prefix: '/api/auth' })
 app.register(invoiceRoutes, { prefix: '/api/invoice' })
 app.register(receiptRoutes, { prefix: '/api/receipts' })
+app.register(driverRoutes,  { prefix: '/api/drivers' })
 
 app.get('/health', async () => ({
   status: 'ok',

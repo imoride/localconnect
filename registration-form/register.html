@@ -216,7 +216,7 @@
 
     <div class="card">
       <h2>5. Vehicle Details</h2>
-      <p class="note">Only fill this if you offer <b>rides or delivery</b> — Ride Hailing, Dispatch Rider, Car Rental, Keke or Bus. Everyone else can skip this section. <b>Drivers must also enter their NIN in the section above</b> — it keeps riders safe.</p>
+      <p class="note">Only fill this if you offer <b>rides or delivery</b> — Ride Hailing, Dispatch Rider, Car Rental, Keke or Bus. Everyone else can skip this section. <b>Ride Hailing &amp; Dispatch riders must also enter their NIN in the section above</b> (it keeps riders safe).</p>
 
       <label style="margin-top:6px">Vehicle Type</label>
       <select name="vehicle_type" id="vehicle_type">
@@ -784,7 +784,7 @@
       !val('state') ? 'Please select your state.' :
       !photoFile    ? 'Please upload your passport photograph.' :
       !hasVideo     ? 'Please record or upload your short video introduction.' :
-      (document.getElementById('vehicle_type').value && !/^\d{11}$/.test((form.nin.value || '').replace(/\s/g, ''))) ? 'Drivers must enter a valid 11-digit NIN (it keeps riders safe).' :
+      (services.some(s => ['ride_hailing','ride_hailing_keke','ride_hailing_bus','dispatch_rider'].includes(s)) && !/^\d{11}$/.test((form.nin.value || '').replace(/\s/g, ''))) ? 'Ride-hailing drivers and dispatch riders must enter a valid 11-digit NIN (it keeps riders safe).' :
       !agreed       ? 'Please tick the box to accept the vendor terms.' :
       null
     if (problem) { alert(problem); return }

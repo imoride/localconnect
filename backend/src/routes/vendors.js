@@ -1,3 +1,4 @@
+import crypto from 'crypto'
 import { supabase } from '../db/supabase.js'
 import { isPhoneVerified, clearVerifiedPhone, normalizeNgPhone } from './auth.js'
 
@@ -95,6 +96,12 @@ export default async function vendorRoutes(fastify) {
     // online/offline + live-location abilities; everyone else does not.
     const isDriver = !!((vehicle_type && vehicle_type.trim()) || (plate_number && plate_number.trim()))
 
+    // NIN is REQUIRED only for e-hailing drivers and dispatch riders (they carry
+    // people / packages). It stays optional for everyone else, including car
+    // rental / keke owners who aren't doing live ride-hailing.
+    const NIN_REQUIRED_SERVICES = ['ride_hailing', 'ride_hailing_keke', 'ride_hailing_bus', 'dispatch_rider']
+    const ninRequired = services.some(s => NIN_REQUIRED_SERVICES.includes(s))
+
     // All of these are mandatory (NIN stays optional). Reject incomplete
     // registrations server-side too, so the form can't be bypassed.
     if (!full_name || !phone || services.length === 0 || !area || !city || !state) {
@@ -103,11 +110,8 @@ export default async function vendorRoutes(fastify) {
     if (!uploads.photo) return reply.code(400).send({ error: 'A passport photograph is required.' })
     if (!uploads.video) return reply.code(400).send({ error: 'A short video introduction is required.' })
 
-    // Drivers carry people and packages, so their identity must be verifiable:
-    // NIN is REQUIRED for anyone registering a vehicle (it stays optional for
-    // everyone else). This keeps ride-hailing and dispatch accountable.
-    if (isDriver && !/^\d{11}$/.test(String(nin || '').replace(/\s/g, ''))) {
-      return reply.code(400).send({ error: 'Drivers must provide a valid 11-digit NIN. This keeps riders safe.' })
+    if (ninRequired && !/^\d{11}$/.test(String(nin || '').replace(/\s/g, ''))) {
+      return reply.code(400).send({ error: 'Ride-hailing drivers and dispatch riders must provide a valid 11-digit NIN. This keeps riders safe.' })
     }
 
     const formattedPhone = normalizeNgPhone(phone)
@@ -180,6 +184,7 @@ export default async function vendorRoutes(fastify) {
       plate_number: plate_number || null,
       license_photo_url,
       driver_status: isDriver ? 'offline' : null,
+      driver_token: isDriver ? crypto.randomBytes(24).toString('hex') : null,
       location: locationPoint,
       latitude: lat,
       longitude: lng,
@@ -299,7 +304,7 @@ export default async function vendorRoutes(fastify) {
     if (!v.is_active || v.activation_notified) return { ok: true, skipped: true }
 
     const driverGuide = v.is_driver
-      ? `\n\n🚗 *You're a driver — here's how to get rides:*\n1. Open this chat and tap *🟢 Go Online*.\n2. Share your *current location* so nearby customers can find you.\n3. When you move to a new area, share your location again to update.\n4. After a trip, reply *DONE*. To stop for the day, reply *OFFLINE*.`
+      ? `\n\n🚗 *You're a driver — here's how to get rides:*\n1. Open this chat and tap *🟢 Go Online*.\n2. Share your *current location* so nearby customers can find you.\n3. When you move to a new area, share your location again to update.\n4. After a trip, reply *DONE*. To stop for the day, reply *OFFLINE*.\n\n📡 For *automatic* tracking (like Uber), reply *LINK* and keep the page open while you drive.`
       : `\n\nYou will now receive job notifications when customers near you need your service.`
 
     const { sendMessage } = await import('../bot/whatsapp.js')

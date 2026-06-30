@@ -1,20 +1,32 @@
+import crypto from 'crypto'
 import { supabase } from '../db/supabase.js'
 import { sendMessage, sendButtons, sendLocationRequest } from './whatsapp.js'
 
 // How long a shared location stays "fresh" for matching. A driver who hasn't
 // updated within this window is treated as gone and won't be shown to riders.
 export const DRIVER_FRESH_MS = 45 * 60 * 1000
+const SITE_URL = process.env.REGISTRATION_URL || 'https://www.joinlocalconnect.com'
 
 // Look up an ACTIVE driver by phone. Returns null for non-drivers so the normal
 // customer flow is never affected.
 export async function getDriver(phone) {
   const { data } = await supabase
     .from('vendors')
-    .select('id, full_name, is_driver, is_active, driver_status, vehicle_type, plate_number')
+    .select('id, full_name, is_driver, is_active, driver_status, vehicle_type, plate_number, driver_token')
     .eq('phone', phone)
     .eq('is_driver', true)
     .maybeSingle()
   return data || null
+}
+
+// Build (or lazily create) the driver's private auto-tracking link.
+async function driverLink(driver) {
+  let token = driver.driver_token
+  if (!token) {
+    token = crypto.randomBytes(24).toString('hex')
+    await supabase.from('vendors').update({ driver_token: token }).eq('id', driver.id)
+  }
+  return `${SITE_URL}/driver.html?t=${token}`
 }
 
 function statusLine(driver) {
@@ -51,13 +63,14 @@ export async function maybeDriverWelcome(phone, sessions) {
 // flow continues untouched.
 export async function handleDriverCommand(phone, text, session, sessions) {
   const raw = (text || '').trim().toLowerCase()
-  const isButton = raw === 'drv_online' || raw === 'drv_offline' || raw === 'drv_done'
+  const isButton = ['drv_online', 'drv_offline', 'drv_done', 'drv_link'].includes(raw)
   let t = raw
   if (raw === 'drv_online') t = 'online'
   else if (raw === 'drv_offline') t = 'offline'
   else if (raw === 'drv_done') t = 'done'
+  else if (raw === 'drv_link') t = 'link'
 
-  const isCmd = ['online', 'go online', 'offline', 'go offline', 'done', 'finish', 'driver', 'status'].includes(t)
+  const isCmd = ['online', 'go online', 'offline', 'go offline', 'done', 'finish', 'driver', 'status', 'link', 'track', 'live', 'mylink'].includes(t)
   if (!isCmd) return false
 
   // A typed word like "done" must NOT hijack another flow (e.g. typing "done" to
@@ -101,6 +114,13 @@ export async function handleDriverCommand(phone, text, session, sessions) {
     return true
   }
 
+  if (t === 'link' || t === 'track' || t === 'live' || t === 'mylink') {
+    const link = await driverLink(driver)
+    await sendMessage(phone,
+      `📡 *Auto-Tracking (like Uber)*\n\nOpen this private link and keep it open while you drive. Your location then updates *automatically* — no need to keep sharing it:\n\n${link}\n\n⚠️ This link is *yours alone*. Do not share it. Reply *OFFLINE* anytime to stop.`)
+    return true
+  }
+
   // online / go online -> ask for a fresh location pin
   sessions.set(phone, { step: 'driver_going_online', driverId: driver.id, name: driver.full_name })
   await sendLocationRequest(phone,
@@ -124,7 +144,8 @@ export async function handleDriverGoOnlineLocation(phone, msg, session, sessions
   sessions.set(phone, { step: 'idle', name: session.name })
   await sendButtons(phone,
     `🟢 You are now *ONLINE* and visible to nearby customers!\n\n` +
-    `📍 When you move to a new area, just open this chat and share your location again to update.\n` +
-    `When you finish a trip, reply *DONE*. To stop for the day, reply *OFFLINE*.`,
-    [{ id: 'drv_offline', title: '🔴 Go Offline' }])
+    `📍 When you move, share your location again to update.\n` +
+    `📡 Or tap *Auto-Track Link* for *automatic* Uber-style tracking (no need to keep sharing).\n\n` +
+    `Reply *DONE* after a trip, or *OFFLINE* to stop.`,
+    [{ id: 'drv_link', title: '📡 Auto-Track Link' }, { id: 'drv_offline', title: '🔴 Go Offline' }])
 }
