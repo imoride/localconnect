@@ -694,40 +694,49 @@ function showApp() {
 function setupRealtime() {
   sb.channel('lc-admin-live')
     .on('postgres_changes', { event: '*', schema: 'public', table: 'vendors' }, payload => {
-      flashLive(`Vendor ${payload.eventType}`)
+      pulse()
       loadDashboard()
       if (currentPage === 'pending') loadPending()
       if (currentPage === 'vendors') loadVendors()
+      if (currentPage === 'drivers') loadDrivers()
+      // Only a brand-NEW registration is notify-worthy. Your own ban / suspend /
+      // restore / delete are UPDATEs/DELETEs and stay completely silent.
+      if (payload.eventType === 'INSERT') notify('🆕 New vendor registered')
     })
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'service_requests' }, payload => {
-      flashLive('New service request')
+    .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'service_requests' }, () => {
+      pulse()
       if (currentPage === 'dashboard') { loadDashRequests(); loadStats() }
       if (currentPage === 'requests') loadRequests()
       if (currentPage === 'analytics') loadAnalytics()
+      notify('🔎 New service request')
     })
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'jobs' }, payload => {
-      flashLive('Job updated')
+    .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'jobs' }, () => {
+      pulse()
       if (currentPage === 'jobs') loadJobs()
+      notify('✅ New job matched')
     })
     .on('postgres_changes', { event: '*', schema: 'public', table: 'payments' }, payload => {
-      flashLive('Payment received!')
+      pulse()
       if (currentPage === 'payments') loadPayments()
       if (currentPage === 'dashboard') { loadDashPayments(); loadStats() }
       if (currentPage === 'analytics') loadAnalytics()
+      // Only notify on a SUCCESSFUL payment, not every status change.
+      if (payload.new?.paystack_status === 'success') notify('💰 Payment received')
     })
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'disputes' }, payload => {
-      flashLive('New complaint filed')
-      refreshDisputeBadge()
+    .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'disputes' }, () => {
+      pulse(); refreshDisputeBadge()
       if (currentPage === 'disputes') loadDisputes()
+      notify('⚠️ New complaint filed')
     })
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'receipts' }, payload => {
-      flashLive('Receipt issued')
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'receipts' }, () => {
+      pulse()
       if (currentPage === 'receipts') loadReceipts()
+      // Receipts are frequent and routine — refresh quietly, no bell.
     })
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'service_demand' }, payload => {
-      flashLive('New service demand')
-      refreshDemandBadge()
+    .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'service_demand' }, () => {
+      pulse(); refreshDemandBadge()
       if (currentPage === 'demand') loadDemand()
+      notify('📍 New unmet demand — consider recruiting')
     })
     .subscribe(status => {
       const dot   = document.getElementById('live-dot')
@@ -744,19 +753,19 @@ function setupRealtime() {
     })
 }
 
-function flashLive(msg) {
+// Subtle "live" pulse on the status dot. No toast, no bell — runs on every
+// background change so the dashboard feels live without nagging you.
+function pulse() {
   const dot = document.getElementById('live-dot')
+  if (!dot) return
   dot.classList.add('flash')
   setTimeout(() => dot.classList.remove('flash'), 800)
-  showToast('🔴 ' + msg, 'info')
+}
 
-  // Flash the relevant stat cards
-  document.querySelectorAll('.stat-card').forEach(c => {
-    c.classList.add('flash-card')
-    setTimeout(() => c.classList.remove('flash-card'), 800)
-  })
-
-  // Add to the notification bell
+// A real notification: a quiet toast plus a bell entry. Only called for
+// genuinely new events worth your attention — never for your own actions.
+function notify(msg) {
+  showToast('🔔 ' + msg, 'info')
   addNotification(msg)
 }
 
