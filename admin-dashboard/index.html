@@ -258,6 +258,9 @@
       <button class="nav-item" onclick="showPage('vendors',this)">
         <span class="icon">👷</span> All Vendors
       </button>
+      <button class="nav-item" onclick="showPage('drivers',this)">
+        <span class="icon">🚗</span> Drivers <span class="nav-badge" id="online-badge" style="display:none">0</span>
+      </button>
       <div class="nav-section">Activity</div>
       <button class="nav-item" onclick="showPage('requests',this)">
         <span class="icon">📋</span> Service Requests
@@ -458,6 +461,25 @@
           <table>
             <thead><tr><th>Vendor</th><th>Services</th><th>Location</th><th>Rating</th><th>Jobs</th><th>Status</th><th>Actions</th></tr></thead>
             <tbody id="vendors-tbody"><tr><td colspan="7"><div class="loading"><div class="spinner"></div>Loading...</div></td></tr></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- DRIVERS PAGE -->
+      <div class="page" id="page-drivers">
+        <div class="search-bar">
+          <input class="search-input" id="driver-search" placeholder="Search drivers by name, phone, plate..." oninput="filterDrivers()">
+          <select class="filter-select" id="driver-status-filter" onchange="filterDrivers()">
+            <option value="">All</option>
+            <option value="online">🟢 Online now</option>
+            <option value="busy">🟡 On a trip</option>
+            <option value="offline">🔴 Offline</option>
+          </select>
+        </div>
+        <div class="table-card">
+          <table>
+            <thead><tr><th>Driver</th><th>Vehicle</th><th>NIN</th><th>Live Status</th><th>Jobs</th><th>Actions</th></tr></thead>
+            <tbody id="drivers-tbody"><tr><td colspan="6"><div class="loading"><div class="spinner"></div>Loading...</div></td></tr></tbody>
           </table>
         </div>
       </div>
@@ -817,6 +839,7 @@ function showPage(name, btn) {
     analytics: ['Analytics', 'Platform performance and trends'],
     pending:   ['Pending Vendors', 'Review and approve vendor applications'],
     vendors:   ['All Vendors', 'Manage your vendor network'],
+    drivers:   ['Drivers', 'Ride-hailing, dispatch & transport drivers'],
     requests:  ['Service Requests', 'Live and historical service requests'],
     jobs:      ['Jobs', 'All matched and completed jobs'],
     buyers:    ['Buyers', 'People using the platform'],
@@ -831,7 +854,7 @@ function showPage(name, btn) {
 }
 
 function loadCurrentPage() {
-  const map = { dashboard: loadDashboard, analytics: loadAnalytics, pending: loadPending, vendors: loadVendors, requests: loadRequests, jobs: loadJobs, buyers: loadBuyers, payments: loadPayments, disputes: loadDisputes, receipts: loadReceipts, demand: loadDemand }
+  const map = { dashboard: loadDashboard, analytics: loadAnalytics, pending: loadPending, vendors: loadVendors, drivers: loadDrivers, requests: loadRequests, jobs: loadJobs, buyers: loadBuyers, payments: loadPayments, disputes: loadDisputes, receipts: loadReceipts, demand: loadDemand }
   map[currentPage]?.()
 }
 
@@ -1091,13 +1114,75 @@ function renderVendors(data) {
     <td>${v.is_banned ? `<span class="badge rejected">⛔ Banned</span>` : v.is_rejected ? `<span class="badge rejected">Rejected</span>` : v.is_active ? `<span class="badge active">Active</span>` : `<span class="badge pending">Inactive</span>`}</td>
     <td><div class="action-row">
       <button class="btn-view" onclick="viewVendor('${v.id}')">View</button>
-      ${v.is_rejected
+      ${(v.is_rejected || v.is_banned)
         ? `<button class="btn-approve" onclick="restoreVendor('${v.id}','${v.full_name}')">Restore</button>`
         : v.is_active
           ? `<button class="btn-reject" onclick="deactivateVendor('${v.id}','${v.full_name}')">Suspend</button>`
           : `<button class="btn-approve" onclick="approveVendor('${v.id}','${v.full_name}')">Activate</button>`}
+      ${!v.is_banned ? `<button class="btn-reject" onclick="banVendor('${v.id}','${v.full_name}')" title="Scammer — silent, evidence kept">⛔ Ban</button>` : ''}
     </div></td>
   </tr>`).join('')
+}
+
+// ── DRIVERS ───────────────────────────────────────────────────────────────────
+let allDrivers = []
+async function loadDrivers() {
+  const { data } = await sb.from('vendors').select('*').eq('is_driver', true).order('created_at', { ascending: false })
+  allDrivers = data || []
+  const online = allDrivers.filter(d => d.driver_status === 'online').length
+  const badge = document.getElementById('online-badge')
+  if (badge) { badge.textContent = online; badge.style.display = online ? 'inline-flex' : 'none' }
+  renderDrivers(allDrivers)
+}
+
+function filterDrivers() {
+  const q  = document.getElementById('driver-search').value.toLowerCase()
+  const st = document.getElementById('driver-status-filter').value
+  renderDrivers(allDrivers.filter(d =>
+    (!q || d.full_name?.toLowerCase().includes(q) || d.phone?.includes(q) || (d.plate_number||'').toLowerCase().includes(q)) &&
+    (!st || (d.driver_status || 'offline') === st)
+  ))
+}
+
+function driverFresh(d) {
+  return d.driver_location_at && (Date.now() - new Date(d.driver_location_at).getTime() < 45 * 60 * 1000)
+}
+
+function renderDrivers(data) {
+  const tbody = document.getElementById('drivers-tbody')
+  if (!data.length) { tbody.innerHTML = `<tr><td colspan="6"><div class="empty"><div class="icon">🚗</div><p>No drivers registered yet</p></div></td></tr>`; return }
+  tbody.innerHTML = data.map(d => {
+    const s = d.driver_status || 'offline'
+    const live = s === 'online' && driverFresh(d)
+    const statusBadge =
+      d.is_banned ? `<span class="badge rejected">⛔ Banned</span>`
+      : !d.is_active ? `<span class="badge pending">Inactive</span>`
+      : s === 'busy' ? `<span class="badge pending">🟡 On a trip</span>`
+      : live ? `<span class="badge active">🟢 Online${d.driver_location_at?` · ${timeAgo(d.driver_location_at)}`:''}</span>`
+      : `<span class="badge rejected">🔴 Offline</span>`
+    const vehicle = [[d.vehicle_color, d.vehicle_type].filter(Boolean).join(' '), d.plate_number].filter(Boolean).join(' · ') || '—'
+    return `<tr>
+      <td><div class="vendor-name">${d.full_name}</div><div class="vendor-phone">${d.phone}</div></td>
+      <td style="font-size:.82rem">${vehicle}</td>
+      <td>${d.nin ? `<span class="badge active">✓ ${d.nin}</span>` : `<span class="badge rejected">Missing</span>`}</td>
+      <td>${statusBadge}</td>
+      <td style="font-family:'JetBrains Mono',monospace;font-size:.82rem">${d.total_jobs||0}</td>
+      <td><div class="action-row">
+        <button class="btn-view" onclick="viewVendor('${d.id}')">View</button>
+        ${d.driver_status === 'online' || d.driver_status === 'busy' ? `<button class="btn-reject" onclick="forceDriverOffline('${d.id}','${d.full_name}')">Force Offline</button>` : ''}
+        ${(d.is_rejected || d.is_banned) ? `<button class="btn-approve" onclick="restoreVendor('${d.id}','${d.full_name}')">Restore</button>`
+          : d.is_active ? `<button class="btn-reject" onclick="deactivateVendor('${d.id}','${d.full_name}')">Suspend</button>`
+          : `<button class="btn-approve" onclick="approveVendor('${d.id}','${d.full_name}')">Activate</button>`}
+        ${!d.is_banned ? `<button class="btn-reject" onclick="banVendor('${d.id}','${d.full_name}')" title="Scammer — silent">⛔ Ban</button>` : ''}
+      </div></td>
+    </tr>`
+  }).join('')
+}
+
+async function forceDriverOffline(id, name) {
+  await sb.from('vendors').update({ driver_status: 'offline' }).eq('id', id)
+  showToast(`${name} set offline`, 'success')
+  loadCurrentPage()
 }
 
 // ── REQUESTS ──────────────────────────────────────────────────────────────────
