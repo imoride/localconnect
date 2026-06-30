@@ -284,16 +284,20 @@ export default async function vendorRoutes(fastify) {
   fastify.post('/:id/notify-activation', async (req, reply) => {
     const { data: v } = await supabase
       .from('vendors')
-      .select('id, full_name, phone, is_active, activation_notified')
+      .select('id, full_name, phone, is_active, activation_notified, is_driver')
       .eq('id', req.params.id)
       .maybeSingle()
 
     if (!v) return reply.code(404).send({ error: 'Vendor not found' })
     if (!v.is_active || v.activation_notified) return { ok: true, skipped: true }
 
+    const driverGuide = v.is_driver
+      ? `\n\n🚗 *You're a driver — here's how to get rides:*\n1. Open this chat and tap *🟢 Go Online*.\n2. Share your *current location* so nearby customers can find you.\n3. When you move to a new area, share your location again to update.\n4. After a trip, reply *DONE*. To stop for the day, reply *OFFLINE*.`
+      : `\n\nYou will now receive job notifications when customers near you need your service.`
+
     const { sendMessage } = await import('../bot/whatsapp.js')
     await sendMessage(v.phone,
-      `Congratulations *${v.full_name}*! 🎉\n\nYour LocalConnect vendor profile has been *approved and activated*. You will now receive job notifications when customers near you need your service.\n\n🧾 Tip: after any job, type *RECEIPT* to send your customer a receipt.\n\nMake sure your WhatsApp notifications are on. Welcome to LocalConnect!`)
+      `Congratulations *${v.full_name}*! 🎉\n\nYour LocalConnect profile has been *approved and activated*.${driverGuide}\n\n🧾 Tip: after any job, type *RECEIPT* to send your customer a receipt.\n\nMake sure your WhatsApp notifications are on. Welcome to LocalConnect!`)
     await supabase.from('vendors').update({ activation_notified: true }).eq('id', v.id)
     return { ok: true }
   })
