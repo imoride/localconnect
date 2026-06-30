@@ -303,7 +303,18 @@ export async function handleIncomingMessage(phone, msg, displayName) {
   // another flow. Returns false for everyone else so nothing changes.
   if (await handleDriverCommand(phone, trimmed, session, sessions)) return
 
+  // A registered vendor can add/update their NIN any time to get verified (e.g.
+  // a driver approved before NIN was required, or anyone wanting the badge).
+  if ((!session.step || session.step === 'idle') &&
+      ['nin', 'my nin', 'add nin', 'update nin', 'verify me'].includes(lower)) {
+    await startNinUpdate(phone)
+    return
+  }
+
   switch (session.step) {
+    case 'awaiting_nin':
+      await handleNinInput(phone, trimmed, session)
+      break
     case 'receipt_customer':
       await handleReceiptCustomer(phone, trimmed, session, sessions)
       break
@@ -395,6 +406,33 @@ async function handleIdle(phone, text, session) {
     { headerImage: WELCOME_BANNER }
   )
   sessions.set(phone, { step: 'idle', name: session.name })
+}
+
+// ── NIN / VERIFICATION ──────────────────────────────────────────────────────────
+// Lets an already-registered vendor add or update their NIN over WhatsApp. Their
+// number is their identity, so no extra auth is needed.
+async function startNinUpdate(phone) {
+  const { data: v } = await supabase
+    .from('vendors').select('id, full_name, nin').eq('phone', phone).maybeSingle()
+  if (!v) {
+    await sendMessage(phone, `We couldn't find a vendor profile for this number. If you haven't registered yet, do it here:\n${REG_URL}`)
+    return
+  }
+  sessions.set(phone, { step: 'awaiting_nin', vendorId: v.id, name: v.full_name })
+  await sendMessage(phone,
+    `Please reply with your *11-digit NIN* (National Identity Number) to ${v.nin ? 'update it' : 'verify your profile and earn a Verified badge'}.\n\nType *MENU* to cancel.`)
+}
+
+async function handleNinInput(phone, text, session) {
+  const nin = String(text || '').replace(/\D/g, '')
+  if (!/^\d{11}$/.test(nin)) {
+    await sendMessage(phone, `That doesn't look right. Please reply with your *11-digit NIN* (numbers only), or type *MENU* to cancel.`)
+    return
+  }
+  await supabase.from('vendors').update({ nin, verified_badge: true }).eq('id', session.vendorId)
+  sessions.set(phone, { step: 'idle', name: session.name })
+  await sendMessage(phone,
+    `✅ Thank you! Your NIN has been saved and your profile now carries a *Verified badge* ✅. This builds trust and helps you win more jobs.`)
 }
 
 // ── PAGINATED LIST HELPERS ──────────────────────────────────────────────────────

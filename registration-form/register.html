@@ -209,9 +209,9 @@
         <span id="record-text">Tap to record voice note</span>
       </button>
 
-      <label style="margin-top:14px">NIN (National Identity Number)</label>
-      <input type="text" name="nin" placeholder="Optional — earns you a Verified badge ✅" maxlength="11">
-      <p class="note">Providing your NIN gives you a Verified badge, which helps you get more jobs.</p>
+      <label style="margin-top:14px" id="nin-label">NIN (National Identity Number)</label>
+      <input type="text" name="nin" id="nin-input" placeholder="Optional — earns you a Verified badge ✅" maxlength="11">
+      <p class="note" id="nin-note">Providing your NIN gives you a Verified badge, which helps you get more jobs.</p>
     </div>
 
     <div class="card">
@@ -219,7 +219,7 @@
       <p class="note">Only fill this if you offer <b>rides or delivery</b> — Ride Hailing, Dispatch Rider, Car Rental, Keke or Bus. Everyone else can skip this section. <b>Ride Hailing &amp; Dispatch riders must also enter their NIN in the section above</b> (it keeps riders safe).</p>
 
       <label style="margin-top:6px">Vehicle Type</label>
-      <select name="vehicle_type" id="vehicle_type">
+      <select name="vehicle_type" id="vehicle_type" onchange="updateNinHint()">
         <option value="">— Not a driver / skip —</option>
         <option value="Car">Car</option>
         <option value="Keke (Tricycle)">Keke (Tricycle)</option>
@@ -620,6 +620,24 @@
     if (file) {
       document.getElementById(boxId).classList.add('has-file')
       document.getElementById(labelId).textContent = '✅ ' + file.name
+    }
+  }
+
+  // When someone picks a vehicle type (i.e. they're a driver), make NIN clearly
+  // REQUIRED on the field itself — not just an error at submit.
+  function updateNinHint() {
+    const isDriver = !!document.getElementById('vehicle_type').value
+    const label = document.getElementById('nin-label')
+    const input = document.getElementById('nin-input')
+    const note  = document.getElementById('nin-note')
+    if (isDriver) {
+      label.innerHTML = 'NIN (National Identity Number) <span class="required">*</span>'
+      input.placeholder = 'Required for drivers — 11 digits'
+      note.innerHTML = '<b>Required</b> for Ride-Hailing drivers &amp; Dispatch riders. It keeps riders safe.'
+    } else {
+      label.innerHTML = 'NIN (National Identity Number)'
+      input.placeholder = 'Optional — earns you a Verified badge ✅'
+      note.textContent = 'Providing your NIN gives you a Verified badge, which helps you get more jobs.'
     }
   }
 
