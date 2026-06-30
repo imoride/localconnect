@@ -2,7 +2,33 @@ import { supabase } from '../db/supabase.js'
 import { notifyVendor } from './notification.js'
 
 const DISPATCH_TIMEOUT_MS = 10 * 60 * 1000 // 10 minutes
-const MAX_SEARCH_RADIUS_KM = 10
+
+// Uber-style expanding search. We look for the closest vendor first; if nobody
+// is right around the buyer, we widen the circle step by step (up to roughly
+// state-wide) so the buyer is still matched with the nearest available person,
+// rather than being told "no vendors." The vendor list always shows how many km
+// away each one is, so the buyer can decide.
+const RADIUS_TIERS_KM = [10, 25, 50, 100, 150]
+const MAX_SEARCH_RADIUS_KM = RADIUS_TIERS_KM[RADIUS_TIERS_KM.length - 1]
+
+async function queryVendors(lat, lng, serviceType, radiusKm) {
+  const { data, error } = await supabase.rpc('vendors_near_location', {
+    lat, lng, service: serviceType, radius_km: radiusKm
+  })
+  if (error) throw error
+  return data || []
+}
+
+// Try each radius in turn and return the first circle that has vendors. Results
+// are already ordered nearest-first by the database, so vendors[0] is always the
+// closest available match.
+async function findVendorsExpanding(lat, lng, serviceType) {
+  for (const radius of RADIUS_TIERS_KM) {
+    const vendors = await queryVendors(lat, lng, serviceType, radius)
+    if (vendors.length > 0) return vendors
+  }
+  return []
+}
 
 export async function findAndDispatch(requestId) {
   const { data: request } = await supabase
@@ -15,8 +41,7 @@ export async function findAndDispatch(requestId) {
 
   const vendors = await getNearbyVendors(
     request.location,
-    request.service_type,
-    MAX_SEARCH_RADIUS_KM
+    request.service_type
   )
 
   if (vendors.length === 0) {
@@ -28,17 +53,9 @@ export async function findAndDispatch(requestId) {
   return { status: 'dispatched', vendor: vendors[0] }
 }
 
-async function getNearbyVendors(location, serviceType, radiusKm) {
-  // PostGIS query — finds vendors within radius, ordered by distance
-  const { data, error } = await supabase.rpc('vendors_near_location', {
-    lat: location.coordinates[1],
-    lng: location.coordinates[0],
-    service: serviceType,
-    radius_km: radiusKm
-  })
-
-  if (error) throw error
-  return data || []
+async function getNearbyVendors(location, serviceType) {
+  // Expanding search from the buyer's coordinates (PostGIS, nearest-first).
+  return findVendorsExpanding(location.coordinates[1], location.coordinates[0], serviceType)
 }
 
 async function dispatchToVendor(request, vendor, remainingVendors) {
@@ -141,16 +158,13 @@ export async function vendorResponds(dispatchLogId, vendorId, response) {
 }
 
 export async function getAvailableVendorsForBuyer(location, serviceType) {
-  return await getNearbyVendors(location, serviceType, MAX_SEARCH_RADIUS_KM)
+  return await getNearbyVendors(location, serviceType)
 }
 
-// Buyer-picks-vendor flow: list nearby available vendors directly from coordinates.
-export async function getNearbyVendorsByCoords(lat, lng, serviceType, radiusKm = MAX_SEARCH_RADIUS_KM) {
-  const { data, error } = await supabase.rpc('vendors_near_location', {
-    lat, lng, service: serviceType, radius_km: radiusKm
-  })
-  if (error) throw error
-  return data || []
+// Buyer-picks-vendor flow: list available vendors from coordinates, widening the
+// radius outward (Uber-style) until the closest ones are found.
+export async function getNearbyVendorsByCoords(lat, lng, serviceType) {
+  return findVendorsExpanding(lat, lng, serviceType)
 }
 
 // Create the match + job when a buyer selects a specific vendor (no accept/reject step).

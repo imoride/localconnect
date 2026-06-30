@@ -703,7 +703,7 @@ async function showVendors(phone, session) {
     })
     sessions.set(phone, { step: 'idle' })
     await sendMessage(phone,
-      `No *${serviceLabel}* vendors are available near *${locationText}* right now.\n\nWe have noted it and will alert you when one is available. Type *MENU* to search a different service.`)
+      `We couldn't find any *${serviceLabel}* vendor around *${locationText}* yet — we searched your area and widened across the state.\n\nWe've noted your request and will alert you the moment one is available near you. Type *MENU* to search a different service.`)
     return
   }
 
