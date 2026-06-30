@@ -469,8 +469,15 @@
       <div class="page" id="page-drivers">
         <div class="search-bar">
           <input class="search-input" id="driver-search" placeholder="Search drivers by name, phone, plate..." oninput="filterDrivers()">
+          <select class="filter-select" id="driver-type-filter" onchange="filterDrivers()">
+            <option value="">All types</option>
+            <option value="dispatch">🛵 Dispatch Riders</option>
+            <option value="ride">🚗 Ride Hailing</option>
+            <option value="keke">🛺 Keke</option>
+            <option value="car_hire">🔑 Car Rental</option>
+          </select>
           <select class="filter-select" id="driver-status-filter" onchange="filterDrivers()">
-            <option value="">All</option>
+            <option value="">All status</option>
             <option value="online">🟢 Online now</option>
             <option value="busy">🟡 On a trip</option>
             <option value="offline">🔴 Offline</option>
@@ -1136,11 +1143,27 @@ async function loadDrivers() {
   renderDrivers(allDrivers)
 }
 
+const ROLE_KEYS = {
+  dispatch: ['dispatch_rider'],
+  ride:     ['ride_hailing', 'ride_hailing_keke', 'ride_hailing_bus'],
+  keke:     ['keke_driver', 'ride_hailing_keke'],
+  car_hire: ['car_hire'],
+}
+function driverRole(d) {
+  const s = d.services || []
+  if (s.includes('dispatch_rider')) return '🛵 Dispatch Rider'
+  if (s.some(x => x.startsWith('ride_hailing'))) return '🚗 Ride Hailing'
+  if (s.includes('keke_driver')) return '🛺 Keke'
+  if (s.includes('car_hire')) return '🔑 Car Rental'
+  return '🚗 Driver'
+}
 function filterDrivers() {
   const q  = document.getElementById('driver-search').value.toLowerCase()
+  const ty = document.getElementById('driver-type-filter').value
   const st = document.getElementById('driver-status-filter').value
   renderDrivers(allDrivers.filter(d =>
     (!q || d.full_name?.toLowerCase().includes(q) || d.phone?.includes(q) || (d.plate_number||'').toLowerCase().includes(q)) &&
+    (!ty || (d.services||[]).some(x => ROLE_KEYS[ty].includes(x))) &&
     (!st || (d.driver_status || 'offline') === st)
   ))
 }
@@ -1164,7 +1187,7 @@ function renderDrivers(data) {
     const vehicle = [[d.vehicle_color, d.vehicle_type].filter(Boolean).join(' '), d.plate_number].filter(Boolean).join(' · ') || '—'
     return `<tr>
       <td><div class="vendor-name">${d.full_name}</div><div class="vendor-phone">${d.phone}</div></td>
-      <td style="font-size:.82rem">${vehicle}</td>
+      <td style="font-size:.82rem"><span class="tag">${driverRole(d)}</span><div style="margin-top:5px">${vehicle}</div></td>
       <td>${d.nin ? `<span class="badge active">✓ ${d.nin}</span>` : `<span class="badge rejected">Missing</span>`}</td>
       <td>${statusBadge}</td>
       <td style="font-family:'JetBrains Mono',monospace;font-size:.82rem">${d.total_jobs||0}</td>
