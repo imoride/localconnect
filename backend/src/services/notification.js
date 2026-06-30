@@ -84,7 +84,7 @@ Please reach out to them directly to discuss the job details and agree on a pric
 
 🧾 *Important:* When you pay the vendor, always ask them for a *LocalConnect receipt* and keep it. It's your proof of payment if anything goes wrong.
 
-⚠️ Can't reach an agreement? Reply *SWITCH* within *15 minutes* to pick another vendor at *no extra charge*. After that the connection is locked.
+⚠️ Can't reach an agreement? Reply *SWITCH* within *1 hour* to pick another vendor at *no extra charge*. After that the connection is locked.
 
 Once the job is done, reply *RATE* to rate your vendor. This helps other people on the platform. 🙏`
 

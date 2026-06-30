@@ -46,10 +46,10 @@ async function fulfillPayment(reference, fastify) {
     .update({ connection_fee_paid: true, status: 'accepted' })
     .eq('id', request_id)
 
-  // Open the 15-minute window in which the buyer may switch vendor for free
+  // Open the 1-hour window in which the buyer may switch vendor for free
   await supabase
     .from('jobs')
-    .update({ dispute_deadline: new Date(Date.now() + 15 * 60 * 1000).toISOString() })
+    .update({ dispute_deadline: new Date(Date.now() + 60 * 60 * 1000).toISOString() })
     .eq('request_id', request_id)
 
   const { data: request } = await supabase

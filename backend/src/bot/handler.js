@@ -285,7 +285,7 @@ export async function handleIncomingMessage(phone, msg, displayName) {
     return
   }
 
-  // Switch vendor within the paid 15-minute grace window
+  // Switch vendor within the paid 1-hour grace window
   if (lower === 'switch') {
     await handleSwitch(phone, session)
     return
@@ -904,7 +904,7 @@ async function dispatchToChosenVendor(buyerPhone, vendor, requestId, ctx) {
     `Request sent to *${vendor.full_name}*. ⏳\n\nWaiting for them to confirm. ${tail}\n\nIf they don't respond, reply *MENU* to pick another vendor.`)
 }
 
-// SWITCH — within the paid 15-minute window, let the buyer pick another vendor free.
+// SWITCH — within the paid 1-hour window, let the buyer pick another vendor free.
 async function handleSwitch(phone, session) {
   const lastOrder = session.data?.lastOrder
   const buyer = await getOrCreateBuyer(phone)
@@ -918,7 +918,7 @@ async function handleSwitch(phone, session) {
     .maybeSingle()
 
   if (!job || !job.dispute_deadline || new Date(job.dispute_deadline) < new Date()) {
-    await sendMessage(phone, `You don't have an active switch window. The free 15-minute window to change vendor either hasn't started (pay first) or has closed.`)
+    await sendMessage(phone, `You don't have an active switch window. The free 1-hour window to change vendor either hasn't started (pay first) or has closed.`)
     return
   }
   if (!lastOrder || lastOrder.requestId !== job.request_id || !(lastOrder.candidates || []).length) {
