@@ -19,7 +19,10 @@ services:
       - key: WHATSAPP_PHONE_ID
         sync: false
       - key: WHATSAPP_VERIFY_TOKEN
-        value: localconnect2024
+        value: localconnect2026
+      # Meta app secret — verifies incoming webhooks are really from Meta.
+      - key: META_APP_SECRET
+        sync: false
       - key: TERMII_API_KEY
         sync: false
       - key: TERMII_SENDER_ID
@@ -38,9 +41,9 @@ services:
       - key: CONNECTION_FEE_NAIRA
         value: "500"
       - key: APP_URL
-        value: https://localconnect-779p.onrender.com
+        value: https://api.joinlocalconnect.com
       - key: REGISTRATION_URL
-        value: https://localconnect-registration.onrender.com
+        value: https://www.joinlocalconnect.com
       - key: ADMIN_PHONES
         sync: false
       - key: ANTHROPIC_API_KEY
@@ -48,7 +51,7 @@ services:
       - key: ADMIN_API_KEY
         sync: false
       - key: ALLOWED_ORIGINS
-        value: https://localconnect-registration.onrender.com,https://localconnect-admin.onrender.com
+        value: https://www.joinlocalconnect.com,https://joinlocalconnect.com,https://localconnect-registration.onrender.com,https://localconnect-admin.onrender.com
       - key: PORT
         value: "10000"
       - key: NODE_ENV
