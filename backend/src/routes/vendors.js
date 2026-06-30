@@ -187,6 +187,24 @@ export default async function vendorRoutes(fastify) {
     }
 
     await clearVerifiedPhone(formattedPhone)
+
+    // Send a WhatsApp confirmation so the vendor knows what happens next.
+    // Best-effort: never let a delivery hiccup fail the registration itself.
+    try {
+      const first = (full_name || '').split(' ')[0] || 'there'
+      const { sendMessage } = await import('../bot/whatsapp.js')
+      await sendMessage(formattedPhone,
+        `Thank you for registering with *LocalConnect*, ${first}! 🎉\n\n` +
+        `✅ Your application has been received` + (vendor.code ? ` (ID: *${vendor.code}*)` : '') + `.\n\n` +
+        `*What happens next:*\n` +
+        `1. Our team reviews your photo and video.\n` +
+        `2. We activate your profile *within 24 hours*.\n` +
+        `3. You'll get a message right here the moment you're approved — then customers near you can find you.\n\n` +
+        `📌 Keep your WhatsApp notifications ON so you never miss a customer. Welcome aboard!`)
+    } catch (err) {
+      fastify.log.warn({ whatsapp: err.response?.data || err.message }, 'registration confirmation message failed (non-fatal)')
+    }
+
     return reply.code(201).send({
       message: 'Registration successful! We will review your profile and activate it within 24 hours.',
       vendor_id: vendor.id,
