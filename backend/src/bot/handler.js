@@ -1,11 +1,12 @@
 import { supabase } from '../db/supabase.js'
 import { sendMessage, sendButtons, sendList, sendLocationRequest } from './whatsapp.js'
-import { vendorResponds, getNearbyVendorsByCoords, selectVendorForRequest } from '../services/matching.js'
+import { vendorResponds, getNearbyVendorsByCoords, getNearbyDriversByCoords, isLiveDriverService, selectVendorForRequest } from '../services/matching.js'
 import { notifyBuyerVendorAccepted, sendVendorContactToBuyer } from '../services/notification.js'
 import { handleRating } from './rating.js'
 import { isAdmin, handleAdminCommand } from './admin.js'
 import { startReceiptFlow, handleReceiptCustomer, handleReceiptItems, handleReceiptDiscount, handleReceiptType } from './receipt.js'
 import { mapServiceText, recordDemand } from './otherService.js'
+import { handleDriverCommand, handleDriverGoOnlineLocation, maybeDriverWelcome } from './driver.js'
 import { STATES, STATE_CENTERS, LGAS_BY_STATE, stateTitle } from '../data/nigeria.js'
 
 const sessions = new Map()
@@ -297,6 +298,11 @@ export async function handleIncomingMessage(phone, msg, displayName) {
     return
   }
 
+  // Driver status commands (ONLINE/OFFLINE/DONE + their buttons) — only act for
+  // registered drivers, and typed words only when idle so they never hijack
+  // another flow. Returns false for everyone else so nothing changes.
+  if (await handleDriverCommand(phone, trimmed, session, sessions)) return
+
   switch (session.step) {
     case 'receipt_customer':
       await handleReceiptCustomer(phone, trimmed, session, sessions)
@@ -340,6 +346,9 @@ export async function handleIncomingMessage(phone, msg, displayName) {
     case 'awaiting_location':
       await handleLocationInput(phone, msg, trimmed, session)
       break
+    case 'driver_going_online':
+      await handleDriverGoOnlineLocation(phone, msg, session, sessions)
+      break
     case 'awaiting_description':
       await handleDescription(phone, trimmed, session)
       break
@@ -370,6 +379,9 @@ async function handleIdle(phone, text, session) {
       `*About LocalConnect*\n\nWe connect people who need local services with verified nearby vendors.\n\n*How it works:*\n1. Tell us what you need\n2. Pick your state & area\n3. We show available vendors nearest to you\n4. You pick one and pay a small connection fee (₦${process.env.CONNECTION_FEE_NAIRA || 500})\n5. Get the vendor's contact directly\n\n*Services:* Home repairs, cleaning, events, fashion, retail, tech, transport, health, food & more.\n\n*Safety:* All vendors are registered with photo, video ID and phone verification.\n\nType *MENU* anytime to restart.`)
     return
   }
+
+  // A registered, active driver gets a driver welcome (with Go Online) instead.
+  if (await maybeDriverWelcome(phone, sessions)) return
 
   // Anything else → welcome menu
   const greeting = session.name ? `Hi *${session.name}*! ` : ''
@@ -699,7 +711,11 @@ async function showVendors(phone, session) {
 
   let vendors = []
   try {
-    vendors = await getNearbyVendorsByCoords(lat, lng, serviceType)
+    // Ride/dispatch services match on online drivers' live location; everything
+    // else uses the normal nearby-vendor search.
+    vendors = isLiveDriverService(serviceType)
+      ? await getNearbyDriversByCoords(lat, lng, serviceType)
+      : await getNearbyVendorsByCoords(lat, lng, serviceType)
   } catch (err) {
     vendors = []
   }

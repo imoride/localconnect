@@ -58,6 +58,12 @@ async function fulfillPayment(reference, fastify) {
     .eq('id', request_id)
     .single()
 
+  // If the matched vendor is a driver, mark them BUSY so no other customer can
+  // book them mid-trip. They return to ONLINE when they reply DONE.
+  if (request?.vendors?.is_driver) {
+    await supabase.from('vendors').update({ driver_status: 'busy' }).eq('id', request.vendors.id)
+  }
+
   if (request?.vendors && request?.buyers) {
     await sendVendorContactToBuyer(request.buyers, request.vendors)
   }

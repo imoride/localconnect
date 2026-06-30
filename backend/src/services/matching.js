@@ -167,6 +167,28 @@ export async function getNearbyVendorsByCoords(lat, lng, serviceType) {
   return findVendorsExpanding(lat, lng, serviceType)
 }
 
+// ── LIVE DRIVERS (mini-Uber) ────────────────────────────────────────────────────
+// These services match on the driver's CURRENT shared location + online status,
+// not their registration address — because drivers move around.
+const LIVE_DRIVER_SERVICES = new Set([
+  'ride_hailing', 'ride_hailing_keke', 'ride_hailing_bus', 'dispatch_rider', 'keke_driver'
+])
+export function isLiveDriverService(serviceType) {
+  return LIVE_DRIVER_SERVICES.has(serviceType)
+}
+
+// Same Uber-style expanding search, but over online drivers' live locations.
+export async function getNearbyDriversByCoords(lat, lng, serviceType) {
+  for (const radius of RADIUS_TIERS_KM) {
+    const { data, error } = await supabase.rpc('drivers_near_location', {
+      lat, lng, service: serviceType, radius_km: radius
+    })
+    if (error) throw error
+    if ((data || []).length > 0) return data
+  }
+  return []
+}
+
 // Create the match + job when a buyer selects a specific vendor (no accept/reject step).
 export async function selectVendorForRequest(requestId, vendorId, buyerId) {
   await supabase
