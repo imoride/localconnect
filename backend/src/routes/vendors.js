@@ -103,6 +103,13 @@ export default async function vendorRoutes(fastify) {
     if (!uploads.photo) return reply.code(400).send({ error: 'A passport photograph is required.' })
     if (!uploads.video) return reply.code(400).send({ error: 'A short video introduction is required.' })
 
+    // Drivers carry people and packages, so their identity must be verifiable:
+    // NIN is REQUIRED for anyone registering a vehicle (it stays optional for
+    // everyone else). This keeps ride-hailing and dispatch accountable.
+    if (isDriver && !/^\d{11}$/.test(String(nin || '').replace(/\s/g, ''))) {
+      return reply.code(400).send({ error: 'Drivers must provide a valid 11-digit NIN. This keeps riders safe.' })
+    }
+
     const formattedPhone = normalizeNgPhone(phone)
     if (!formattedPhone) return reply.code(400).send({ error: 'Enter a valid Nigerian phone number' })
 
