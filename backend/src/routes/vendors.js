@@ -87,8 +87,13 @@ export default async function vendorRoutes(fastify) {
       return reply.code(400).send({ error: 'Could not read the form. Each file must be under 50MB.' })
     }
 
-    const { full_name, phone, area, city, state, nin, latitude, longitude, device_info, other_service } = fields
+    const { full_name, phone, area, city, state, nin, latitude, longitude, device_info, other_service,
+            vehicle_type, vehicle_make, vehicle_color, plate_number } = fields
     if (other_service) services.push(other_service)
+
+    // A vendor is a "driver" if they filled in vehicle details. Drivers get the
+    // online/offline + live-location abilities; everyone else does not.
+    const isDriver = !!((vehicle_type && vehicle_type.trim()) || (plate_number && plate_number.trim()))
 
     // All of these are mandatory (NIN stays optional). Reject incomplete
     // registrations server-side too, so the form can't be bypassed.
@@ -124,13 +129,15 @@ export default async function vendorRoutes(fastify) {
 
     // Store the KYC media in the vendor-media bucket
     const folder = `${formattedPhone}-${Date.now()}`
-    const [photo_url, video_url, voice_note_url, business_photo_url] = await Promise.all([
+    const [photo_url, video_url, voice_note_url, business_photo_url, license_photo_url] = await Promise.all([
       uploadMedia(folder, 'photo', uploads.photo, fastify),
       uploadMedia(folder, 'video', uploads.video, fastify),
       uploadMedia(folder, 'voice', uploads.voice_note, fastify),
       // Optional: a photo of the shop / vehicle / product. The face photo above
       // is still required for everyone — this is extra context, not a substitute.
-      uploadMedia(folder, 'business', uploads.business_photo, fastify)
+      uploadMedia(folder, 'business', uploads.business_photo, fastify),
+      // Optional: driver's licence / vehicle photo (drivers only).
+      uploadMedia(folder, 'license', uploads.license_photo, fastify)
     ])
 
     let parsedDevice = null
@@ -159,6 +166,13 @@ export default async function vendorRoutes(fastify) {
       video_url,
       voice_note_url,
       business_photo_url,
+      is_driver: isDriver,
+      vehicle_type: vehicle_type || null,
+      vehicle_make: vehicle_make || null,
+      vehicle_color: vehicle_color || null,
+      plate_number: plate_number || null,
+      license_photo_url,
+      driver_status: isDriver ? 'offline' : null,
       location: locationPoint,
       latitude: lat,
       longitude: lng,

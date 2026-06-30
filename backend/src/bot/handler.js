@@ -443,6 +443,7 @@ async function renderVendors(phone, session, page) {
       v.rating > 0 ? '⭐' + v.rating : 'New',
       v.distance_km != null ? v.distance_km.toFixed(1) + 'km' : null,
       v.place || null,
+      v.vehicle || null,
       v.nin_verified ? '✅' : null
     ].filter(Boolean)
     return {
@@ -721,11 +722,16 @@ async function showVendors(phone, session) {
   try {
     const ids = vendors.map(v => v.id)
     const { data: places } = await supabase
-      .from('vendors').select('id, area, city, state').in('id', ids)
+      .from('vendors').select('id, area, city, state, is_driver, vehicle_type, vehicle_color, plate_number').in('id', ids)
     const byId = Object.fromEntries((places || []).map(p => [p.id, p]))
     for (const v of vendors) {
       const p = byId[v.id]
-      if (p) v.place = [p.area || p.city, p.state].filter(Boolean).join(', ')
+      if (!p) continue
+      v.place = [p.area || p.city, p.state].filter(Boolean).join(', ')
+      // For drivers, show the vehicle + plate so the rider knows what to look for.
+      if (p.is_driver && (p.vehicle_type || p.plate_number)) {
+        v.vehicle = [ [p.vehicle_color, p.vehicle_type].filter(Boolean).join(' '), p.plate_number ].filter(Boolean).join(' · ')
+      }
     }
   } catch { /* place is optional — never block the match on it */ }
 

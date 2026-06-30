@@ -215,7 +215,37 @@
     </div>
 
     <div class="card">
-      <h2>5. Agreement</h2>
+      <h2>5. Vehicle Details</h2>
+      <p class="note">Only fill this if you offer <b>rides or delivery</b> — Ride Hailing, Dispatch Rider, Car Rental, Keke or Bus. Everyone else can skip this section.</p>
+
+      <label style="margin-top:6px">Vehicle Type</label>
+      <select name="vehicle_type" id="vehicle_type">
+        <option value="">— Not a driver / skip —</option>
+        <option value="Car">Car</option>
+        <option value="Keke (Tricycle)">Keke (Tricycle)</option>
+        <option value="Bus">Bus</option>
+        <option value="Motorbike (Okada)">Motorbike (Okada)</option>
+      </select>
+
+      <label style="margin-top:12px">Vehicle Make &amp; Model</label>
+      <input type="text" name="vehicle_make" placeholder="e.g. Toyota Corolla 2008">
+
+      <label style="margin-top:12px">Vehicle Colour</label>
+      <input type="text" name="vehicle_color" placeholder="e.g. Silver">
+
+      <label style="margin-top:12px">Plate Number</label>
+      <input type="text" name="plate_number" placeholder="e.g. ABC-123-XY">
+
+      <label style="margin-top:12px">Driver's Licence / Vehicle Photo</label>
+      <div class="file-upload" id="license-upload-box" onclick="document.getElementById('license-input').click()">
+        <input type="file" id="license-input" name="license_photo" accept="image/*" onchange="handleFileSelect('license-input','license-upload-box','license-label')">
+        <div class="icon">🚗</div>
+        <p id="license-label">Tap to upload your licence or a clear photo of your vehicle</p>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>6. Agreement</h2>
       <label style="display:flex; align-items:flex-start; gap:10px; font-weight:normal; cursor:pointer;">
         <input type="checkbox" id="agree-check" style="width:auto; margin-top:2px;" required>
         <span style="font-size:0.88rem; color:#555; line-height:1.5;">
@@ -785,6 +815,14 @@
     formData.append('longitude', lng)
     formData.append('device_info', JSON.stringify(getDeviceInfo()))
     services.forEach(s => formData.append('services', s))
+
+    // Vehicle details (only meaningful for drivers; harmless empty strings otherwise)
+    formData.append('vehicle_type', document.getElementById('vehicle_type').value || '')
+    formData.append('vehicle_make', form.vehicle_make.value || '')
+    formData.append('vehicle_color', form.vehicle_color.value || '')
+    formData.append('plate_number', form.plate_number.value || '')
+    const licenseFile = document.getElementById('license-input').files[0]
+    if (licenseFile) formData.append('license_photo', licenseFile)
 
     formData.append('photo', photoFile)
     const businessPhotoFile = document.getElementById('business-photo-input').files[0]
