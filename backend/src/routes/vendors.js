@@ -106,9 +106,21 @@ export default async function vendorRoutes(fastify) {
       return reply.code(403).send({ error: 'Please verify your phone with the code we sent before registering.' })
     }
 
+    // If this phone already has a record, decide whether a re-application is allowed.
+    // - Banned scammer: never let them back in, and keep their record as evidence.
+    //   (Silent — we don't reveal the ban.)
+    // - Previously rejected (e.g. blurry photo): allow a fresh re-application, which
+    //   updates their existing record below (a second chance).
+    // - Active / pending: already on the platform, block as duplicate.
     const { data: existing } = await supabase
-      .from('vendors').select('id').eq('phone', formattedPhone).maybeSingle()
-    if (existing) return reply.code(409).send({ error: 'This phone number is already registered' })
+      .from('vendors')
+      .select('id, is_banned, is_rejected')
+      .eq('phone', formattedPhone)
+      .maybeSingle()
+    if (existing && (existing.is_banned || !existing.is_rejected)) {
+      return reply.code(409).send({ error: 'This phone number is already registered' })
+    }
+    const isReapplication = !!(existing && existing.is_rejected)
 
     // Store the KYC media in the vendor-media bucket
     const folder = `${formattedPhone}-${Date.now()}`
@@ -133,32 +145,41 @@ export default async function vendorRoutes(fastify) {
     }
     const locationPoint = (lat && lng) ? `POINT(${lng} ${lat})` : null
 
-    const { data: vendor, error } = await supabase
-      .from('vendors')
-      .insert({
-        full_name,
-        phone: formattedPhone,
-        whatsapp_phone: formattedPhone,
-        phone_verified: true,
-        services,
-        area,
-        city: city || area,
-        state: state || 'Abia',
-        nin: nin || null,
-        photo_url,
-        video_url,
-        voice_note_url,
-        business_photo_url,
-        location: locationPoint,
-        latitude: lat,
-        longitude: lng,
-        device_info: parsedDevice,
-        registration_ip: req.ip,
-        verified_badge: false,
-        is_active: false // activated after manual review
-      })
-      .select()
-      .single()
+    const vendorData = {
+      full_name,
+      phone: formattedPhone,
+      whatsapp_phone: formattedPhone,
+      phone_verified: true,
+      services,
+      area,
+      city: city || area,
+      state: state || 'Abia',
+      nin: nin || null,
+      photo_url,
+      video_url,
+      voice_note_url,
+      business_photo_url,
+      location: locationPoint,
+      latitude: lat,
+      longitude: lng,
+      device_info: parsedDevice,
+      registration_ip: req.ip,
+      verified_badge: false,
+      is_active: false // activated after manual review
+    }
+
+    let vendor, error
+    if (isReapplication) {
+      // Second chance: refresh the rejected record with the new details, clear the
+      // rejection, and send it back to the pending queue for fresh review.
+      vendorData.is_rejected = false
+      vendorData.activation_notified = false
+      ;({ data: vendor, error } = await supabase
+        .from('vendors').update(vendorData).eq('id', existing.id).select().single())
+    } else {
+      ;({ data: vendor, error } = await supabase
+        .from('vendors').insert(vendorData).select().single())
+    }
 
     if (error) {
       fastify.log.error(error)
