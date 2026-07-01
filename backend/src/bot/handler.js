@@ -453,12 +453,25 @@ async function handleReviewComment(phone, text, session) {
     await sendMessage(phone, `No problem — thank you for your rating! Type *MENU* anytime.`)
     return
   }
+  const comment = t.slice(0, 400)
   await supabase.from('reviews').insert({
     job_id: r.jobId, vendor_id: r.vendorId, vendor_name: r.vendorName,
     buyer_phone: phone, buyer_name: session.name || null,
-    rating: r.rating, comment: t.slice(0, 400),
+    rating: r.rating, comment,
     approved: (r.rating || 0) >= 4
   })
+
+  // Forward the review to a dedicated WhatsApp inbox so the team can screenshot
+  // and post it. Set REVIEW_WHATSAPP (falls back to the first ADMIN_PHONES).
+  try {
+    const inbox = (process.env.REVIEW_WHATSAPP || process.env.ADMIN_PHONES || '').split(',')[0].trim()
+    if (inbox) {
+      const stars = '⭐'.repeat(Math.max(1, Math.min(5, r.rating || 5)))
+      await sendMessage(inbox,
+        `${stars} *New Review*\n\n"${comment}"\n\n— *${session.name || 'Customer'}*${r.vendorName ? ' on ' + r.vendorName : ''}\nvia LocalConnect`)
+    }
+  } catch { /* forwarding is best-effort */ }
+
   sessions.set(phone, { step: 'idle', name: session.name })
   await sendMessage(phone, `🙏 Thank you! Your review has been saved and helps others trust LocalConnect.`)
 }
