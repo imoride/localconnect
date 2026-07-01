@@ -63,5 +63,6 @@ export async function handleRating(phone, buttonId) {
       .eq('id', job.vendor_id)
   }
 
-  return true
+  // Return details so the caller can invite a short written review/testimonial.
+  return { ok: true, jobId, vendorId: job.vendor_id, vendorName: job.vendors?.full_name || 'the vendor', rating }
 }

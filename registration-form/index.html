@@ -286,6 +286,13 @@
     </div>
   </section>
 
+  <!-- ============== REVIEWS ============== -->
+  <section class="block io" id="reviews" style="text-align:center; display:none">
+    <h2 style="font-size:1.8rem; font-weight:800; margin-bottom:6px; color:#16357d">What customers say</h2>
+    <p style="color:#5a6a8a; margin-bottom:26px">Real reviews from people connected through LocalConnect</p>
+    <div id="reviews-grid" style="display:grid; grid-template-columns:repeat(auto-fit,minmax(260px,1fr)); gap:16px; max-width:1000px; margin:0 auto"></div>
+  </section>
+
   <!-- ============== FINAL CTA ============== -->
   <section class="final io">
     <img class="logo-sm" src="logo.png" alt="LocalConnect">
@@ -318,6 +325,23 @@
   const mq = document.getElementById('mq');
   const row = TYPES.map(t => `<span class="chip">${t}</span>`).join('');
   mq.innerHTML = row + row; // duplicate for seamless scroll
+
+  // ---- customer reviews (testimonials from real jobs) ----
+  (async () => {
+    try {
+      const res = await fetch('https://api.joinlocalconnect.com/api/reviews');
+      const reviews = await res.json();
+      if (!Array.isArray(reviews) || !reviews.length) return; // section stays hidden
+      const grid = document.getElementById('reviews-grid');
+      grid.innerHTML = reviews.slice(0, 9).map(r => `
+        <div style="background:#fff; border:1px solid #e7ecf6; border-radius:16px; padding:20px; text-align:left; box-shadow:0 6px 18px rgba(20,40,90,.05)">
+          <div style="color:#f5b820; font-size:1.05rem; margin-bottom:8px">${'★'.repeat(Math.max(1, Math.min(5, r.rating || 5)))}</div>
+          <p style="color:#33425f; font-size:.95rem; line-height:1.55; margin-bottom:12px">“${String(r.comment || '').replace(/</g, '&lt;')}”</p>
+          <div style="font-weight:700; color:#16357d; font-size:.9rem">${String(r.name || 'Customer').replace(/</g, '&lt;')}${r.vendor ? ` <span style="color:#5a6a8a; font-weight:500">· ${String(r.vendor).replace(/</g, '&lt;')}</span>` : ''}</div>
+        </div>`).join('');
+      document.getElementById('reviews').style.display = 'block';
+    } catch (e) { /* leave hidden on error */ }
+  })();
 
   // ---- looping WhatsApp conversation in the phone mockup ----
   const body = document.getElementById('wa-body');

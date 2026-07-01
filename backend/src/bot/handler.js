@@ -261,9 +261,14 @@ export async function handleIncomingMessage(phone, msg, displayName) {
     if (handled) return
   }
 
-  // Rating button response
+  // Rating button response — after the star rating, invite a short written review.
   if (trimmed.match(/^rate_\d_[a-f0-9-]{36}$/)) {
-    await handleRating(phone, trimmed)
+    const res = await handleRating(phone, trimmed)
+    if (res && res.ok) {
+      sessions.set(phone, { step: 'awaiting_review', name, review: res })
+      await sendMessage(phone,
+        `💬 Would you like to add a few words about *${res.vendorName}*? Your comment may be shown to help others trust the platform.\n\nReply with your comment, or type *SKIP*.`)
+    }
     return
   }
 
@@ -314,6 +319,9 @@ export async function handleIncomingMessage(phone, msg, displayName) {
   switch (session.step) {
     case 'awaiting_nin':
       await handleNinInput(phone, trimmed, session)
+      break
+    case 'awaiting_review':
+      await handleReviewComment(phone, trimmed, session)
       break
     case 'receipt_customer':
       await handleReceiptCustomer(phone, trimmed, session, sessions)
@@ -433,6 +441,26 @@ async function handleNinInput(phone, text, session) {
   sessions.set(phone, { step: 'idle', name: session.name })
   await sendMessage(phone,
     `✅ Thank you! Your NIN has been saved and your profile now carries a *Verified badge* ✅. This builds trust and helps you win more jobs.`)
+}
+
+// Store a customer's written review. Only 4★+ reviews are auto-approved for
+// public display (testimonials / adverts); lower ones are kept as private feedback.
+async function handleReviewComment(phone, text, session) {
+  const t = String(text || '').trim()
+  const r = session.review || {}
+  if (/^skip$/i.test(t) || t.length < 3) {
+    sessions.set(phone, { step: 'idle', name: session.name })
+    await sendMessage(phone, `No problem — thank you for your rating! Type *MENU* anytime.`)
+    return
+  }
+  await supabase.from('reviews').insert({
+    job_id: r.jobId, vendor_id: r.vendorId, vendor_name: r.vendorName,
+    buyer_phone: phone, buyer_name: session.name || null,
+    rating: r.rating, comment: t.slice(0, 400),
+    approved: (r.rating || 0) >= 4
+  })
+  sessions.set(phone, { step: 'idle', name: session.name })
+  await sendMessage(phone, `🙏 Thank you! Your review has been saved and helps others trust LocalConnect.`)
 }
 
 // ── PAGINATED LIST HELPERS ──────────────────────────────────────────────────────
