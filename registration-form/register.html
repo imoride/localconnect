@@ -95,7 +95,8 @@
       <input type="text" name="full_name" placeholder="E.g. Chukwuemeka Okafor" required>
 
       <label>WhatsApp Phone Number <span class="required">*</span></label>
-      <input type="tel" name="phone" placeholder="080XXXXXXXX" required id="phone-input">
+      <input type="tel" name="phone" placeholder="080XXXXXXXX" required id="phone-input" onblur="checkPhone()">
+      <p class="note" id="phone-status" style="display:none"></p>
       <p class="note">Use the WhatsApp number customers will reach you on. Please double-check it is correct.</p>
     </div>
 
@@ -456,6 +457,7 @@
 
   let otpSent = false
   let phoneVerified = true  // OTP removed — no verification gate
+  let phoneAlreadyRegistered = false
   let verifiedPhoneValue = ''
   let mediaRecorder = null
   let audioChunks = []
@@ -631,6 +633,29 @@
     }
   }
 
+  // Live phone lookup: as soon as they finish typing their number, tell them if
+  // they have already registered before.
+  async function checkPhone() {
+    const phone = document.getElementById('phone-input').value.trim()
+    const el = document.getElementById('phone-status')
+    phoneAlreadyRegistered = false
+    if (!phone || phone.replace(/\D/g, '').length < 10) { el.style.display = 'none'; return }
+    try {
+      const res = await fetch(`${API_BASE}/api/vendors/check-phone?phone=${encodeURIComponent(phone)}`)
+      const d = await res.json()
+      if (d.status === 'registered') {
+        phoneAlreadyRegistered = true
+        el.style.display = 'block'; el.style.color = '#c0392b'; el.style.fontWeight = '600'
+        el.textContent = '⚠️ This number has already registered on LocalConnect. There is no need to register again.'
+      } else if (d.status === 'reapply') {
+        el.style.display = 'block'; el.style.color = '#1e50c8'; el.style.fontWeight = '600'
+        el.textContent = 'ℹ️ You applied before. Fill in your details and submit to re-apply.'
+      } else {
+        el.style.display = 'none'; el.textContent = ''
+      }
+    } catch { el.style.display = 'none' }
+  }
+
   async function toggleRecording() {
     if (!isRecording) {
       try {
@@ -786,6 +811,7 @@
     const problem =
       !val('full_name') ? 'Please enter your full name.' :
       !val('phone') ? 'Please enter your WhatsApp phone number.' :
+      phoneAlreadyRegistered ? 'This number has already registered before. There is no need to register again.' :
       services.length === 0 ? 'Please select at least one service you offer.' :
       !val('area')  ? 'Please enter your area / neighbourhood.' :
       !val('city')  ? 'Please enter your city.' :

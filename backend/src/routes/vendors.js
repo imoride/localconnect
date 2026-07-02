@@ -60,6 +60,19 @@ export default async function vendorRoutes(fastify) {
     return Object.entries(grouped).map(([category, items]) => ({ category, items }))
   })
 
+  // Quick public check so the form can tell someone "you've already registered"
+  // as soon as they type their number. Returns a status only (no personal data),
+  // and never reveals a ban (a banned number looks the same as 'registered').
+  fastify.get('/check-phone', async (req, reply) => {
+    const formatted = normalizeNgPhone(req.query.phone || '')
+    if (!formatted) return { status: 'new' }
+    const { data } = await supabase
+      .from('vendors').select('is_rejected, is_banned').eq('phone', formatted).maybeSingle()
+    if (!data) return { status: 'new' }
+    if (data.is_rejected && !data.is_banned) return { status: 'reapply' }
+    return { status: 'registered' }
+  })
+
   // Register a new vendor (called from the registration web form as multipart/form-data)
   fastify.post('/register', async (req, reply) => {
     if (!req.isMultipart()) {
@@ -137,7 +150,7 @@ export default async function vendorRoutes(fastify) {
       .eq('phone', formattedPhone)
       .maybeSingle()
     if (existing && (existing.is_banned || !existing.is_rejected)) {
-      return reply.code(409).send({ error: 'This phone number is already registered' })
+      return reply.code(409).send({ error: 'You have already registered with this number before. There is no need to register again.' })
     }
     const isReapplication = !!(existing && existing.is_rejected)
 
