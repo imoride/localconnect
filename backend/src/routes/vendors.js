@@ -309,16 +309,17 @@ export default async function vendorRoutes(fastify) {
       .eq('is_active', false)
       .order('created_at', { ascending: false })
 
-    // Exclude rejected vendors (filter in JS so this is safe even before the
-    // is_rejected column migration has been applied).
-    return (data || []).filter(v => !v.is_rejected)
+    // Show only NEW applications: not rejected, not banned, and not a vendor who
+    // was already reviewed/activated before (a suspended vendor must not reappear
+    // in the pending review queue).
+    return (data || []).filter(v => !v.is_rejected && !v.is_banned && !v.ever_activated)
   })
 
   // Admin: activate a vendor after review
   fastify.post('/admin/:id/activate', { preHandler: requireAdmin }, async (req, reply) => {
     await supabase
       .from('vendors')
-      .update({ is_active: true, is_rejected: false, is_banned: false })
+      .update({ is_active: true, is_rejected: false, is_banned: false, ever_activated: true })
       .eq('id', req.params.id)
 
     return { message: 'Vendor activated successfully' }

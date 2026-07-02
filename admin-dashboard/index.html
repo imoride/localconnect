@@ -1071,8 +1071,9 @@ function getLast7Days() {
 // ── PENDING VENDORS ───────────────────────────────────────────────────────────
 async function loadPending() {
   const { data } = await sb.from('vendors').select('*').eq('is_active', false).order('created_at', { ascending: false })
-  // Hide rejected vendors from the review queue (they stay in All Vendors).
-  allPending = (data || []).filter(v => !v.is_rejected)
+  // Review queue = only NEW applications. Hide rejected, banned, and vendors who
+  // were already reviewed/activated (so a suspended vendor never reappears here).
+  allPending = (data || []).filter(v => !v.is_rejected && !v.is_banned && !v.ever_activated)
   document.getElementById('pending-badge').textContent = allPending.length
   renderPending(allPending)
 }
@@ -1476,7 +1477,7 @@ async function setDemandStatus(id, status) {
 
 // ── VENDOR ACTIONS ────────────────────────────────────────────────────────────
 async function approveVendor(id, name) {
-  await sb.from('vendors').update({ is_active: true }).eq('id', id)
+  await sb.from('vendors').update({ is_active: true, ever_activated: true }).eq('id', id)
   showToast(`✅ ${name} approved`, 'success')
   // Send the vendor their "you're approved" WhatsApp message (best-effort)
   try { await fetch(`${API_BASE}/api/vendors/${id}/notify-activation`, { method: 'POST' }) } catch {}
