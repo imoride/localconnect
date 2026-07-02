@@ -192,6 +192,12 @@ export default async function vendorRoutes(fastify) {
     }
     const locationPoint = (lat && lng) ? `POINT(${lng} ${lat})` : null
 
+    // Real visitor IP: behind Cloudflare + Render, req.ip is an internal proxy
+    // address (10.x). The true client IP is in these headers.
+    const clientIp = req.headers['cf-connecting-ip']
+      || (req.headers['x-forwarded-for'] || '').split(',')[0].trim()
+      || req.ip
+
     const vendorData = {
       full_name,
       phone: formattedPhone,
@@ -218,8 +224,8 @@ export default async function vendorRoutes(fastify) {
       latitude: lat,
       longitude: lng,
       device_info: parsedDevice,
-      registration_ip: req.ip,
-      verified_badge: false,
+      registration_ip: clientIp,
+      verified_badge: /^\d{11}$/.test(cleanNin), // NIN provided => Verified badge
       is_active: false // activated after manual review
     }
 
