@@ -162,7 +162,7 @@
       </div>
 
       <label style="margin-top:14px">Short Video Introduction <span class="required">*</span></label>
-      <p class="note">30–60 seconds. Hold your phone steady, keep your face inside the frame, and say your name, what you do, and your area.</p>
+      <p class="note"><b>Record yourself</b> — hold the phone steady, keep your face in the frame, and say your <b>name, what you do, and your area</b> (about 30 seconds). ⚠️ <b>Random or unrelated videos are rejected</b>, so please record a real introduction.</p>
 
       <div id="video-stage" style="position:relative; width:100%; max-width:300px; margin:0 auto 8px; display:none;">
         <video id="video-preview" playsinline muted
@@ -178,20 +178,16 @@
       </div>
       <button type="button" class="record-btn" id="video-record-btn" onclick="toggleVideoRecording()">
         <span id="video-record-icon">🎥</span>
-        <span id="video-record-text">Tap to record live video</span>
+        <span id="video-record-text">Record your live video</span>
       </button>
       <button type="button" class="record-btn" id="flip-cam-btn" onclick="flipCamera()" style="margin-top:8px; display:none;">
         <span>🔄</span>
         <span id="flip-cam-text">Switch to back camera</span>
       </button>
 
-      <p class="note" style="text-align:center; margin:10px 0 8px;">— or —</p>
-
-      <div class="file-upload" id="video-upload-box" onclick="document.getElementById('video-input').click()">
-        <input type="file" id="video-input" name="video" accept="video/*" onchange="handleVideoFile()">
-        <div class="icon">📁</div>
-        <p id="video-label">Tap to upload a video instead</p>
-      </div>
+      <input type="file" id="video-input" name="video" accept="video/*" onchange="handleVideoFile()" style="display:none">
+      <p style="text-align:center; margin:12px 0 2px; font-size:.8rem; color:#8a94a6;">Camera not working? <a href="#" onclick="document.getElementById('video-input').click(); return false;" style="color:#5a6a8a; font-weight:600;">Upload a video instead</a></p>
+      <p id="video-label" style="display:none; text-align:center; color:#16a34a; font-weight:600; font-size:.85rem;"></p>
 
       <label style="margin-top:14px">Voice Note</label>
       <p class="note">Optional — 30 seconds introducing your service</p>
@@ -732,8 +728,7 @@
       prev.src = URL.createObjectURL(recordedVideoBlob)
       document.getElementById('face-guide').style.display = 'none'
       document.getElementById('video-input').value = ''
-      document.getElementById('video-label').textContent = 'Tap to upload a video instead'
-      document.getElementById('video-upload-box').classList.remove('has-file')
+      { const _l = document.getElementById('video-label'); _l.textContent = ''; _l.style.display = 'none' }
       btn.classList.remove('recording')
       icon.textContent = '✅'
       txt.textContent = 'Video recorded — tap to re-record'
@@ -777,8 +772,10 @@
     const rb = document.getElementById('video-record-btn')
     rb.classList.remove('recording')
     document.getElementById('video-record-icon').textContent = '🎥'
-    document.getElementById('video-record-text').textContent = 'Tap to record live video'
-    handleFileSelect('video-input', 'video-upload-box', 'video-label')
+    document.getElementById('video-record-text').textContent = 'Record your live video'
+    const f = document.getElementById('video-input').files[0]
+    const lbl = document.getElementById('video-label')
+    if (f) { lbl.textContent = '✅ ' + f.name; lbl.style.display = 'block' }
   }
 
   function getDeviceInfo() {
