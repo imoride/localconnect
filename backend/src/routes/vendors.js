@@ -73,6 +73,24 @@ export default async function vendorRoutes(fastify) {
     return { status: 'registered' }
   })
 
+  // An already-registered vendor updates their location (e.g. after moving) from
+  // the web form — no need to re-register everything.
+  fastify.post('/update-location', async (req, reply) => {
+    const { phone, latitude, longitude } = req.body || {}
+    const formatted = normalizeNgPhone(phone)
+    if (!formatted) return reply.code(400).send({ error: 'Enter a valid Nigerian phone number' })
+    const la = Number(latitude), ln = Number(longitude)
+    if (!isFinite(la) || !isFinite(ln) || la < -90 || la > 90 || ln < -180 || ln > 180) {
+      return reply.code(400).send({ error: 'Invalid location' })
+    }
+    const { data } = await supabase.from('vendors').select('id, is_banned').eq('phone', formatted).maybeSingle()
+    if (!data || data.is_banned) return reply.code(404).send({ error: 'No profile found for this number.' })
+    await supabase.from('vendors').update({
+      location: `POINT(${ln} ${la})`, latitude: la, longitude: ln
+    }).eq('id', data.id)
+    return { ok: true }
+  })
+
   // Register a new vendor (called from the registration web form as multipart/form-data)
   fastify.post('/register', async (req, reply) => {
     if (!req.isMultipart()) {

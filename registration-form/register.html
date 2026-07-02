@@ -135,8 +135,9 @@
         <option value="Akwa Ibom">Akwa Ibom</option>
       </select>
 
-      <label style="margin-top:14px">Share Your GPS Location</label>
-      <button type="button" class="location-btn" onclick="getLocation()">📍 Allow Location Access</button>
+      <label style="margin-top:14px">Share Your GPS Location <span class="required">*</span></label>
+      <p class="note"><b>Required</b> — this is how customers see the correct distance to you. Tap below and allow location.</p>
+      <button type="button" class="location-btn" onclick="getLocation()">📍 Share My Location</button>
       <p class="location-status" id="location-status">✅ Location captured</p>
       <input type="hidden" name="latitude" id="lat-input">
       <input type="hidden" name="longitude" id="lng-input">
@@ -642,7 +643,10 @@
       if (d.status === 'registered') {
         phoneAlreadyRegistered = true
         el.style.display = 'block'; el.style.color = '#c0392b'; el.style.fontWeight = '600'
-        el.textContent = '⚠️ This number has already registered on LocalConnect. There is no need to register again.'
+        el.innerHTML = '⚠️ This number has already registered on LocalConnect. No need to register again.'
+          + '<br><span style="color:#33425f; font-weight:500;">Moved to a new place? Update your location so customers find you at the right distance:</span>'
+          + '<br><button type="button" onclick="updateMyLocation()" style="margin-top:8px; background:#16357d; color:#fff; border:none; border-radius:8px; padding:10px 14px; font-weight:700; cursor:pointer; font-family:inherit;">📍 Update My Location</button>'
+          + '<span id="update-loc-status" style="display:block; margin-top:6px; font-weight:600;"></span>'
       } else if (d.status === 'reapply') {
         el.style.display = 'block'; el.style.color = '#1e50c8'; el.style.fontWeight = '600'
         el.textContent = 'ℹ️ You applied before. Fill in your details and submit to re-apply.'
@@ -650,6 +654,25 @@
         el.style.display = 'none'; el.textContent = ''
       }
     } catch { el.style.display = 'none' }
+  }
+
+  // Existing vendor updates their location from the form (e.g. after moving).
+  function updateMyLocation() {
+    const phone = document.getElementById('phone-input').value.trim()
+    const status = document.getElementById('update-loc-status')
+    if (!navigator.geolocation) { if (status) status.textContent = 'Your phone does not support location.'; return }
+    if (status) { status.style.color = '#5a6a8a'; status.textContent = 'Getting your location…' }
+    navigator.geolocation.getCurrentPosition(async pos => {
+      try {
+        const res = await fetch(`${API_BASE}/api/vendors/update-location`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ phone, latitude: pos.coords.latitude, longitude: pos.coords.longitude })
+        })
+        if (res.ok) { status.style.color = '#16a34a'; status.textContent = '✅ Location updated! Customers now see the correct distance to you.' }
+        else { const d = await res.json().catch(() => ({})); status.style.color = '#c0392b'; status.textContent = d.error || 'Could not update, please try again.' }
+      } catch { status.style.color = '#c0392b'; status.textContent = 'Network error, please try again.' }
+    }, () => { if (status) { status.style.color = '#c0392b'; status.textContent = 'Could not get your location. Please allow location access and try again.' } },
+    { enableHighAccuracy: true, timeout: 15000 })
   }
 
   async function toggleRecording() {
@@ -829,8 +852,8 @@
       }
     }
     if (!lat || !lng) {
-      const proceed = confirm('⚠️ We could not get your exact location.\n\nSharing your location is important — without it, customers see you at the WRONG distance and you will get FEWER jobs.\n\nTap Cancel to turn ON your phone location and try again (recommended), or OK to continue anyway.')
-      if (!proceed) return
+      alert('📍 Location is required.\n\nPlease tap "Share My Location" above and allow location access, then submit again. This is how customers see the correct distance to you (and how you get more jobs).')
+      return
     }
 
     btn.disabled = true
