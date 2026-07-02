@@ -141,6 +141,19 @@ export default async function vendorRoutes(fastify) {
     }
     const isReapplication = !!(existing && existing.is_rejected)
 
+    // Stop one person registering twice under a DIFFERENT phone number: if their
+    // NIN is already on another profile that isn't a rejected/abandoned one,
+    // block it. (Only works when a NIN is given — the admin's photo/video review
+    // is the backstop for people who don't provide one.)
+    const cleanNin = String(nin || '').replace(/\D/g, '')
+    if (/^\d{11}$/.test(cleanNin)) {
+      const { data: ninRows } = await supabase
+        .from('vendors').select('id, is_rejected').eq('nin', cleanNin).neq('phone', formattedPhone)
+      if ((ninRows || []).some(r => !r.is_rejected)) {
+        return reply.code(409).send({ error: 'This NIN is already registered. Each person can register once — please use the phone number you first registered with.' })
+      }
+    }
+
     // Store the KYC media in the vendor-media bucket
     const folder = `${formattedPhone}-${Date.now()}`
     const [photo_url, video_url, voice_note_url, business_photo_url, license_photo_url] = await Promise.all([
