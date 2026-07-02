@@ -135,8 +135,8 @@
         <option value="Akwa Ibom">Akwa Ibom</option>
       </select>
 
-      <label style="margin-top:14px">Share Your GPS Location <span class="required">*</span></label>
-      <p class="note"><b>Required</b> — this is how customers see the correct distance to you. Tap below and allow location.</p>
+      <label style="margin-top:14px">Share Your GPS Location</label>
+      <p class="note"><b>Strongly recommended</b> — this is how customers see the correct distance to you and how you get more jobs. Tap below and allow location.</p>
       <button type="button" class="location-btn" onclick="getLocation()">📍 Share My Location</button>
       <p class="location-status" id="location-status">✅ Location captured</p>
       <input type="hidden" name="latitude" id="lat-input">
@@ -851,10 +851,9 @@
         document.getElementById('lng-input').value = lng
       }
     }
-    if (!lat || !lng) {
-      alert('📍 Location is required.\n\nPlease tap "Share My Location" above and allow location access, then submit again. This is how customers see the correct distance to you (and how you get more jobs).')
-      return
-    }
+    // Do NOT block registration if GPS is unavailable — many phones deny location,
+    // especially inside WhatsApp's browser. Accept the registration; the backend
+    // falls back to the typed area, and the vendor can update location later.
 
     btn.disabled = true
     btn.textContent = 'Submitting...'
