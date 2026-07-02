@@ -829,7 +829,7 @@
       }
     }
     if (!lat || !lng) {
-      const proceed = confirm('We could not get your exact GPS location — your phone location may be off. Sharing it helps customers find you accurately.\n\nTap Cancel to turn on location and try again, or OK to continue with your area only.')
+      const proceed = confirm('⚠️ We could not get your exact location.\n\nSharing your location is important — without it, customers see you at the WRONG distance and you will get FEWER jobs.\n\nTap Cancel to turn ON your phone location and try again (recommended), or OK to continue anyway.')
       if (!proceed) return
     }
 
