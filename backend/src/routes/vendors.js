@@ -117,8 +117,11 @@ export default async function vendorRoutes(fastify) {
     const formattedPhone = normalizeNgPhone(phone)
     if (!formattedPhone) return reply.code(400).send({ error: 'Enter a valid Nigerian phone number' })
 
-    // OTP-first — the number must have passed verification before it can register
-    if (!(await isPhoneVerified(formattedPhone))) {
+    // WhatsApp OTP verification. Disabled by default because OTP delivery is not
+    // yet reliable (template pending) and it was blocking real registrations. The
+    // manual review of each vendor's photo + video is the real safety gate. Set
+    // REQUIRE_VENDOR_OTP=1 to turn OTP back on once WhatsApp delivery is reliable.
+    if (process.env.REQUIRE_VENDOR_OTP === '1' && !(await isPhoneVerified(formattedPhone))) {
       return reply.code(403).send({ error: 'Please verify your phone with the code we sent before registering.' })
     }
 

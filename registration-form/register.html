@@ -95,18 +95,8 @@
       <input type="text" name="full_name" placeholder="E.g. Chukwuemeka Okafor" required>
 
       <label>WhatsApp Phone Number <span class="required">*</span></label>
-      <div class="otp-row">
-        <input type="tel" name="phone" placeholder="080XXXXXXXX" required id="phone-input">
-        <button type="button" class="otp-btn" id="otp-btn" onclick="sendOTP()">Send OTP</button>
-      </div>
-
-      <label id="otp-label" style="display:none">Enter the 6-digit code we sent you</label>
-      <div class="otp-row" id="otp-verify-row" style="display:none">
-        <input type="text" name="otp" placeholder="Enter 6-digit code" id="otp-input" maxlength="6" inputmode="numeric">
-        <button type="button" class="otp-btn" id="verify-btn" onclick="verifyOTP()">Verify</button>
-      </div>
-      <p class="note" id="otp-note" style="display:none">Code sent! Enter it above and tap Verify.</p>
-      <p class="note" id="otp-verified-note" style="display:none; color:#16a34a; font-weight:600;">✅ Phone verified</p>
+      <input type="tel" name="phone" placeholder="080XXXXXXXX" required id="phone-input">
+      <p class="note">Use the WhatsApp number customers will reach you on. Please double-check it is correct.</p>
     </div>
 
     <div class="card">
@@ -258,7 +248,7 @@
       </p>
     </div>
 
-    <button type="submit" class="submit-btn" id="submit-btn" disabled title="Verify your phone number first">Submit Registration</button>
+    <button type="submit" class="submit-btn" id="submit-btn">Submit Registration</button>
 
   </form>
 </div>
@@ -455,7 +445,7 @@
     const sb = document.getElementById('submit-btn'); if (sb) sb.style.display = locked ? 'none' : 'block'
     lockHint.style.display = locked ? 'block' : 'none'
   }
-  setFormLocked(true)
+  setFormLocked(false)  // OTP removed — form is open immediately
 
   function toggleOtherInput() {
     const cb = document.getElementById('other-check')
@@ -465,7 +455,7 @@
   }
 
   let otpSent = false
-  let phoneVerified = false
+  let phoneVerified = true  // OTP removed — no verification gate
   let verifiedPhoneValue = ''
   let mediaRecorder = null
   let audioChunks = []
@@ -795,7 +785,7 @@
 
     const problem =
       !val('full_name') ? 'Please enter your full name.' :
-      (!phoneVerified || currentPhone !== verifiedPhoneValue) ? 'Please verify your WhatsApp number with the code first.' :
+      !val('phone') ? 'Please enter your WhatsApp phone number.' :
       services.length === 0 ? 'Please select at least one service you offer.' :
       !val('area')  ? 'Please enter your area / neighbourhood.' :
       !val('city')  ? 'Please enter your city.' :
