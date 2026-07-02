@@ -1106,9 +1106,34 @@ function renderPending(data) {
 }
 
 // ── ALL VENDORS ───────────────────────────────────────────────────────────────
+let dupFlags = {}
+// Duplicate / repeat-scammer detection: flag vendors that share a NIN, an exact
+// device fingerprint, or a real IP with another vendor.
+function computeDupFlags(list) {
+  const byNin = {}, byDev = {}, byIp = {}
+  for (const v of list) {
+    if (v.nin) (byNin[v.nin] = byNin[v.nin] || []).push(v.id)
+    const dev = v.device_info ? JSON.stringify(v.device_info) : ''
+    if (dev && dev.length > 20) (byDev[dev] = byDev[dev] || []).push(v.id)
+    const ip = v.registration_ip || ''
+    if (ip && !/^(10\.|127\.|192\.168\.)/.test(ip)) (byIp[ip] = byIp[ip] || []).push(v.id)
+  }
+  const flags = {}
+  const mark = (ids, why) => { if (ids.length > 1) ids.forEach(id => (flags[id] = flags[id] || new Set()).add(why)) }
+  Object.values(byNin).forEach(ids => mark(ids, 'NIN'))
+  Object.values(byDev).forEach(ids => mark(ids, 'device'))
+  Object.values(byIp).forEach(ids => mark(ids, 'IP'))
+  return flags
+}
+function dupBadge(id) {
+  const f = dupFlags[id]
+  if (!f || !f.size) return ''
+  return `<div style="margin-top:4px"><span class="badge rejected" title="Shares ${[...f].join(', ')} with another vendor — possible duplicate or repeat scammer">⚠️ Dup: ${[...f].join(', ')}</span></div>`
+}
 async function loadVendors() {
   const { data } = await sb.from('vendors').select('*').order('created_at', { ascending: false })
   allVendors = data || []
+  dupFlags = computeDupFlags(allVendors)
   renderVendors(allVendors)
 }
 
@@ -1130,7 +1155,7 @@ function renderVendors(data) {
   const tbody = document.getElementById('vendors-tbody')
   if (!data.length) { tbody.innerHTML = `<tr><td colspan="7"><div class="empty"><div class="icon">👷</div><p>No vendors found</p></div></td></tr>`; return }
   tbody.innerHTML = data.map(v => `<tr>
-    <td><div class="vendor-name">${v.full_name}</div><div class="vendor-phone">${v.phone}</div></td>
+    <td><div class="vendor-name">${v.full_name}</div><div class="vendor-phone">${v.phone}</div>${dupBadge(v.id)}</td>
     <td><div class="vendor-services">${(v.services||[]).slice(0,3).map(s=>`<span class="tag">${fmtService(s)}</span>`).join('')}${v.services?.length>3?`<span class="tag">+${v.services.length-3}</span>`:''}</div></td>
     <td style="font-size:.82rem">${v.city||'—'}, ${v.state||''}</td>
     <td style="font-family:'JetBrains Mono',monospace;font-size:.85rem;color:${v.rating>=4?'var(--green)':v.rating>=2.5?'var(--yellow)':'var(--red)'}">${v.rating||'0.00'} ⭐</td>
@@ -1154,6 +1179,7 @@ let allDrivers = []
 async function loadDrivers() {
   const { data } = await sb.from('vendors').select('*').eq('is_driver', true).order('created_at', { ascending: false })
   allDrivers = data || []
+  dupFlags = computeDupFlags(allDrivers)
   const online = allDrivers.filter(d => d.driver_status === 'online').length
   const badge = document.getElementById('online-badge')
   if (badge) { badge.textContent = online; badge.style.display = online ? 'inline-flex' : 'none' }
@@ -1203,7 +1229,7 @@ function renderDrivers(data) {
       : `<span class="badge rejected">🔴 Offline</span>`
     const vehicle = [[d.vehicle_color, d.vehicle_type].filter(Boolean).join(' '), d.plate_number].filter(Boolean).join(' · ') || '—'
     return `<tr>
-      <td><div class="vendor-name">${d.full_name}</div><div class="vendor-phone">${d.phone}</div></td>
+      <td><div class="vendor-name">${d.full_name}</div><div class="vendor-phone">${d.phone}</div>${dupBadge(d.id)}</td>
       <td style="font-size:.82rem"><span class="tag">${driverRole(d)}</span><div style="margin-top:5px">${vehicle}</div></td>
       <td>${d.nin ? `<span class="badge active">✓ ${d.nin}</span>` : `<span class="badge rejected">Missing</span>`}</td>
       <td>${statusBadge}</td>
