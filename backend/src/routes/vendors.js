@@ -138,8 +138,19 @@ export default async function vendorRoutes(fastify) {
     if (!full_name || !phone || services.length === 0 || !area || !city || !state) {
       return reply.code(400).send({ error: 'Please provide your name, phone, at least one service, area, city and state.' })
     }
-    if (!uploads.photo) return reply.code(400).send({ error: 'A passport photograph is required.' })
-    if (!uploads.video) return reply.code(400).send({ error: 'A short video introduction is required.' })
+    // Face photo, video AND voice note are all mandatory. We also sanity-check the
+    // sizes: a truncated/half-uploaded file (the cause of "broken photo" records)
+    // is far smaller than a real phone photo/recording, so reject those and ask the
+    // vendor to retry rather than saving a broken profile.
+    if (!uploads.photo || uploads.photo.buffer.length < 2048) {
+      return reply.code(400).send({ error: 'Your face photo did not upload completely. Please check your internet and try again.' })
+    }
+    if (!uploads.video || uploads.video.buffer.length < 4096) {
+      return reply.code(400).send({ error: 'Your video did not upload completely. Please check your internet and try again.' })
+    }
+    if (!uploads.voice_note || uploads.voice_note.buffer.length < 1024) {
+      return reply.code(400).send({ error: 'Your voice note did not upload completely. Please record it again and try again.' })
+    }
 
     if (ninRequired && !/^\d{11}$/.test(String(nin || '').replace(/\s/g, ''))) {
       return reply.code(400).send({ error: 'Ride-hailing drivers and dispatch riders must provide a valid 11-digit NIN. This keeps riders safe.' })
@@ -197,6 +208,13 @@ export default async function vendorRoutes(fastify) {
       // Optional: driver's licence / vehicle photo (drivers only).
       uploadMedia(folder, 'license', uploads.license_photo, fastify)
     ])
+
+    // If any REQUIRED upload silently failed (storage error / dropped connection),
+    // do not create a broken profile — tell the vendor to retry. This is what
+    // previously produced records with a missing/broken face photo.
+    if (!photo_url || !video_url || !voice_note_url) {
+      return reply.code(502).send({ error: 'We could not save all your files (photo, video and voice note). Please check your internet and submit again.' })
+    }
 
     let parsedDevice = null
     try { parsedDevice = device_info ? JSON.parse(device_info) : null } catch {}

@@ -190,8 +190,8 @@
       <p style="text-align:center; margin:12px 0 2px; font-size:.8rem; color:#8a94a6;">Camera not working? <a href="#" onclick="document.getElementById('video-input').click(); return false;" style="color:#5a6a8a; font-weight:600;">Upload a video instead</a></p>
       <p id="video-label" style="display:none; text-align:center; color:#16a34a; font-weight:600; font-size:.85rem;"></p>
 
-      <label style="margin-top:14px">Voice Note</label>
-      <p class="note">Optional — 30 seconds introducing your service</p>
+      <label style="margin-top:14px">Voice Note <span class="required">*</span></label>
+      <p class="note"><b>Record a short voice note</b> — about 30 seconds saying your name and the service you offer. This helps confirm you are a real person.</p>
       <button type="button" class="record-btn" id="record-btn" onclick="toggleRecording()">
         <span id="record-icon">🎙️</span>
         <span id="record-text">Tap to record voice note</span>
@@ -692,7 +692,7 @@
         document.getElementById('record-btn').classList.add('recording')
         document.getElementById('record-icon').textContent = '⏹️'
         document.getElementById('record-text').textContent = 'Recording... Tap to stop'
-      } catch { alert('Microphone access denied. Voice note is optional.') }
+      } catch { alert('Microphone access is needed to record your voice note. Please allow microphone access and try again.') }
     } else {
       mediaRecorder.stop()
       mediaRecorder.stream.getTracks().forEach(t => t.stop())
@@ -838,6 +838,7 @@
       !val('state') ? 'Please select your state.' :
       !photoFile    ? 'Please upload your passport photograph.' :
       !hasVideo     ? 'Please record or upload your short video introduction.' :
+      audioChunks.length === 0 ? 'Please record your voice note (about 30 seconds).' :
       (services.some(s => ['ride_hailing','ride_hailing_keke','ride_hailing_bus','dispatch_rider'].includes(s)) && !/^\d{11}$/.test((form.nin.value || '').replace(/\s/g, ''))) ? 'Ride-hailing drivers and dispatch riders must enter a valid 11-digit NIN (it keeps riders safe).' :
       !agreed       ? 'Please tick the box to accept the vendor terms.' :
       null

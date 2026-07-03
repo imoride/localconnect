@@ -6,6 +6,12 @@
       "runtimeExecutable": "npx",
       "runtimeArgs": ["serve", "-p", "4200", "admin-dashboard"],
       "port": 4200
+    },
+    {
+      "name": "registration-form",
+      "runtimeExecutable": "npx",
+      "runtimeArgs": ["serve", "-p", "4300", "registration-form"],
+      "port": 4300
     }
   ]
 }
