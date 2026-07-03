@@ -659,7 +659,7 @@ async function handleCustomService(phone, text, session) {
   }
 
   // Genuinely not something we list yet — record the demand and let them know.
-  const buyer = await getOrCreateBuyer(phone)
+  const buyer = await getOrCreateBuyer(phone, session.name)
   await recordDemand({
     phone, rawText: text, serviceKey: null, matched: false,
     state: buyer?.state, lga: buyer?.lga, area: buyer?.area
@@ -672,7 +672,7 @@ async function handleCustomService(phone, text, session) {
 // ── LOCATION FLOW ───────────────────────────────────────────────────────────────
 // If the buyer already has a saved area, offer to reuse it; otherwise ask state → LGA.
 async function promptLocation(phone, session) {
-  const buyer = await getOrCreateBuyer(phone)
+  const buyer = await getOrCreateBuyer(phone, session.name)
 
   if (buyer?.state && buyer?.lga) {
     await sendButtons(phone,
@@ -692,7 +692,7 @@ async function promptLocation(phone, session) {
 }
 
 async function handleConfirmLocation(phone, rowId, session) {
-  const buyer = await getOrCreateBuyer(phone)
+  const buyer = await getOrCreateBuyer(phone, session.name)
 
   if (rowId === 'loc_use') {
     const coords = buyer.default_location?.coordinates // [lng, lat]
@@ -955,7 +955,7 @@ async function handleDescription(phone, text, session) {
     return
   }
 
-  const buyer = await getOrCreateBuyer(phone)
+  const buyer = await getOrCreateBuyer(phone, session.name)
 
   const locationPoint = (lat && lng)
     ? `POINT(${lng} ${lat})`
@@ -1032,7 +1032,7 @@ async function dispatchToChosenVendor(buyerPhone, vendor, requestId, ctx) {
 // SWITCH — within the paid 1-hour window, let the buyer pick another vendor free.
 async function handleSwitch(phone, session) {
   const lastOrder = session.data?.lastOrder
-  const buyer = await getOrCreateBuyer(phone)
+  const buyer = await getOrCreateBuyer(phone, session.name)
 
   const { data: job } = await supabase
     .from('jobs')
@@ -1168,7 +1168,7 @@ async function handleReport(phone, text) {
 // ── RATING ──────────────────────────────────────────────────────────────────
 // Buyer types RATE to rate their most recent vendor (no job codes needed).
 async function handleRateRequest(phone) {
-  const buyer = await getOrCreateBuyer(phone)
+  const buyer = await getOrCreateBuyer(phone, sessions.get(phone)?.name)
   const { data: job } = await supabase
     .from('jobs')
     .select('*')
@@ -1186,18 +1186,27 @@ async function handleRateRequest(phone) {
 }
 
 // ── HELPERS ───────────────────────────────────────────────────────────────────
-async function getOrCreateBuyer(phone) {
+async function getOrCreateBuyer(phone, name = null) {
+  const clean = (name || '').trim() || null
   const { data: existing } = await supabase
     .from('buyers')
     .select('*')
     .eq('phone', phone)
     .single()
 
-  if (existing) return existing
+  if (existing) {
+    // Backfill their WhatsApp display name the first time we have it, so the
+    // admin Buyers page shows a name instead of just a number.
+    if (clean && !existing.full_name) {
+      await supabase.from('buyers').update({ full_name: clean }).eq('id', existing.id)
+      existing.full_name = clean
+    }
+    return existing
+  }
 
   const { data } = await supabase
     .from('buyers')
-    .insert({ phone, phone_verified: true })
+    .insert({ phone, phone_verified: true, full_name: clean })
     .select()
     .single()
 
