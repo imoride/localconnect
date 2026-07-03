@@ -68,4 +68,29 @@ export default async function driverRoutes(fastify) {
     await supabase.from('vendors').update({ driver_status: 'offline' }).eq('id', d.id)
     return { ok: true }
   })
+
+  // Driver taps "Start trip" on the page: they mark themselves ON A TRIP so they
+  // stop getting new requests while carrying a passenger. Their location still
+  // keeps updating (ping preserves 'busy'). Only meaningful when already online.
+  fastify.post('/trip', async (req, reply) => {
+    const d = await driverByToken((req.body || {}).token)
+    if (!d) return reply.code(401).send({ error: 'Invalid or inactive link' })
+    if (d.driver_status === 'offline') {
+      return reply.code(409).send({ error: 'Go online before starting a trip.' })
+    }
+    await supabase.from('vendors')
+      .update({ driver_status: 'busy', driver_location_at: new Date().toISOString() })
+      .eq('id', d.id)
+    return { ok: true, status: 'busy' }
+  })
+
+  // Driver taps "Trip done": back to ONLINE and able to receive new requests.
+  fastify.post('/trip-done', async (req, reply) => {
+    const d = await driverByToken((req.body || {}).token)
+    if (!d) return reply.code(401).send({ error: 'Invalid or inactive link' })
+    await supabase.from('vendors')
+      .update({ driver_status: 'online', driver_location_at: new Date().toISOString() })
+      .eq('id', d.id)
+    return { ok: true, status: 'online' }
+  })
 }

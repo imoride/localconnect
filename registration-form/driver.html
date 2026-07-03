@@ -29,6 +29,7 @@
   .statusbox p{font-size:.86rem;color:var(--mut)}
   .btn{display:block;width:100%;border:none;border-radius:14px;padding:16px;font-size:1.05rem;font-weight:800;cursor:pointer;margin-top:16px;font-family:inherit;color:#fff}
   .btn.go{background:linear-gradient(135deg,var(--green),#27c24a)}
+  .btn.trip{background:linear-gradient(135deg,var(--blue),#3a6be0)}
   .btn.stop{background:#d34b4b}
   .warn{background:#fff6e0;border:1px solid #f2dca0;color:#8a6d1a;border-radius:12px;padding:12px 14px;font-size:.84rem;margin-top:16px;display:none}
   .warn.show{display:block}
@@ -69,9 +70,11 @@
       '<div class="who">'+(driver?.name?'<b>'+driver.name+'</b>':'')+(driver?.vehicle?' &middot; '+driver.vehicle:'')+'</div>'
       + '<div class="statusbox '+cls+'"><h1><span class="dot"></span>'+title+'</h1><p>'+sub+'</p></div>'
       + '<div class="warn" id="warn">⚠️ Keep this page open and on-screen to stay online. If you minimise it, your location stops updating.</div>'
-      + (online
-          ? '<button class="btn stop" onclick="goOffline()">🔴 Go Offline</button>'
-          : '<button class="btn go" onclick="goOnline()">🟢 Go Online</button>')
+      + (status === 'busy'
+          ? '<button class="btn go" onclick="tripDone()">✅ Trip Done</button>'
+          : status === 'online'
+            ? '<button class="btn trip" onclick="startTrip()">🚕 Start Trip</button><button class="btn stop" onclick="goOffline()">🔴 Go Offline</button>'
+            : '<button class="btn go" onclick="goOnline()">🟢 Go Online</button>')
       + '<div class="tip">📡 This is your <b>automatic</b> tracking page. Leave it open while driving and your location updates by itself, just like Uber. You can also reply <b>OFFLINE</b> on WhatsApp anytime.</div>'
       + '<div class="meta" id="meta"></div>'
   }
@@ -116,6 +119,22 @@
     try{ await api('/api/drivers/offline', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ token }) }) }catch(e){}
     if(driver) driver.status='offline'
     render()
+  }
+
+  async function startTrip(){
+    try{
+      await api('/api/drivers/trip', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ token }) })
+      if(driver) driver.status='busy'
+      render()
+    }catch(e){ alert('Could not start the trip. Please check your connection and try again.') }
+  }
+
+  async function tripDone(){
+    try{
+      await api('/api/drivers/trip-done', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ token }) })
+      if(driver) driver.status='online'
+      render()
+    }catch(e){ alert('Could not update. Please try again.') }
   }
 
   document.addEventListener('visibilitychange', () => {

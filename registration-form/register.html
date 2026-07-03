@@ -147,12 +147,25 @@
       <h2>4. Identity Verification</h2>
 
       <label>Your Face / Passport Photo <span class="required">*</span></label>
-      <p class="note">A clear photo of <b>YOUR FACE</b> — this confirms who you are. Required for <b>everyone</b>, including shops, restaurants, hotels and drivers. (Your shop, car or product goes in the next box.)</p>
-      <div class="file-upload" id="photo-upload-box" onclick="document.getElementById('photo-input').click()">
-        <input type="file" id="photo-input" name="photo" accept="image/*" onchange="handleFileSelect('photo-input','photo-upload-box','photo-label')">
-        <div class="icon">📷</div>
-        <p id="photo-label">Tap to upload a clear photo of your face</p>
+      <p class="note">A clear photo of <b>YOUR FACE</b> — this confirms who you are. Required for <b>everyone</b>, including shops, restaurants, hotels and drivers. Snap it live below, or upload one. (Your shop, car or product goes in the next box.)</p>
+
+      <div id="face-stage" style="position:relative; width:100%; max-width:280px; margin:0 auto 8px; display:none;">
+        <video id="face-video" playsinline muted
+          style="display:block; width:100%; aspect-ratio:3/4; object-fit:cover; border-radius:12px; background:#000;"></video>
+        <div style="position:absolute; inset:0; display:flex; align-items:center; justify-content:center; pointer-events:none;">
+          <div style="width:62%; height:78%; border:2.5px dashed rgba(255,255,255,.8); border-radius:50%;"></div>
+        </div>
       </div>
+      <img id="face-preview" alt="" style="display:none; width:100%; max-width:280px; margin:0 auto 8px; border-radius:12px;">
+
+      <button type="button" class="record-btn" id="face-cam-btn" onclick="toggleFacePhoto()">
+        <span id="face-cam-icon">📸</span>
+        <span id="face-cam-text">Take a live photo</span>
+      </button>
+
+      <input type="file" id="photo-input" name="photo" accept="image/*" onchange="handlePhotoFile()" style="display:none">
+      <p style="text-align:center; margin:12px 0 2px; font-size:.8rem; color:#8a94a6;">Camera not working? <a href="#" onclick="document.getElementById('photo-input').click(); return false;" style="color:#5a6a8a; font-weight:600;">Upload a photo instead</a></p>
+      <p id="photo-label" style="display:none; text-align:center; color:#16a34a; font-weight:600; font-size:.85rem;"></p>
 
       <label style="margin-top:14px">Photo of your Shop, Vehicle or Product</label>
       <p class="note">Optional but recommended — e.g. your shop front, your car/bike, or your food/work. This builds trust with customers. (This does <b>not</b> replace your face photo above.)</p>
@@ -460,6 +473,10 @@
   let audioChunks = []
   let isRecording = false
 
+  let capturedPhotoBlob = null
+  let faceStream = null
+  let faceMode = 'idle'  // 'idle' (show button) | 'live' (camera open, ready to capture)
+
   let videoRecorder = null
   let videoChunks = []
   let videoStream = null
@@ -602,6 +619,76 @@
     } else {
       alert('Could not get your location. Please turn on location access for this site and try again. (You will still be able to submit using your typed area.)')
     }
+  }
+
+  // ── Live face photo ─────────────────────────────────────────────────────────
+  // Front camera opens inline; one tap captures a still. Upload stays available
+  // as a fallback via the "Upload a photo instead" link.
+  async function openFaceCamera() {
+    const stage = document.getElementById('face-stage')
+    const video = document.getElementById('face-video')
+    if (faceStream) faceStream.getTracks().forEach(t => t.stop())
+    faceStream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: 'user', width: { ideal: 720 }, height: { ideal: 960 } }, audio: false
+    })
+    video.srcObject = faceStream
+    video.muted = true
+    video.playsInline = true
+    video.style.transform = 'scaleX(-1)'  // mirror like a selfie
+    stage.style.display = 'block'
+    document.getElementById('face-preview').style.display = 'none'
+    await video.play().catch(() => {})
+    faceMode = 'live'
+    document.getElementById('face-cam-icon').textContent = '📸'
+    document.getElementById('face-cam-text').textContent = 'Capture photo'
+  }
+
+  function capturePhoto() {
+    const video = document.getElementById('face-video')
+    const w = video.videoWidth || 720, h = video.videoHeight || 960
+    const canvas = document.createElement('canvas')
+    canvas.width = w; canvas.height = h
+    const ctx = canvas.getContext('2d')
+    // Un-mirror so the saved photo is the true (non-flipped) image
+    ctx.translate(w, 0); ctx.scale(-1, 1)
+    ctx.drawImage(video, 0, 0, w, h)
+    canvas.toBlob(blob => {
+      capturedPhotoBlob = blob
+      document.getElementById('photo-input').value = ''  // capture wins over any prior upload
+      const prev = document.getElementById('face-preview')
+      prev.src = URL.createObjectURL(blob)
+      prev.style.display = 'block'
+      document.getElementById('face-stage').style.display = 'none'
+      if (faceStream) { faceStream.getTracks().forEach(t => t.stop()); faceStream = null }
+      faceMode = 'idle'
+      document.getElementById('face-cam-icon').textContent = '🔄'
+      document.getElementById('face-cam-text').textContent = 'Retake photo'
+      const lbl = document.getElementById('photo-label')
+      lbl.textContent = '✅ Face photo captured'; lbl.style.display = 'block'
+    }, 'image/jpeg', 0.9)
+  }
+
+  async function toggleFacePhoto() {
+    if (faceMode === 'live') { capturePhoto(); return }
+    try { await openFaceCamera() }
+    catch { alert('Camera access denied. Please allow the camera, or use "Upload a photo instead".') }
+  }
+
+  // A photo was chosen from the gallery/files instead: use it and drop any live capture.
+  function handlePhotoFile() {
+    const f = document.getElementById('photo-input').files[0]
+    if (!f) return
+    capturedPhotoBlob = null
+    if (faceStream) { faceStream.getTracks().forEach(t => t.stop()); faceStream = null }
+    faceMode = 'idle'
+    document.getElementById('face-stage').style.display = 'none'
+    const prev = document.getElementById('face-preview')
+    prev.src = URL.createObjectURL(f)
+    prev.style.display = 'block'
+    document.getElementById('face-cam-icon').textContent = '🔄'
+    document.getElementById('face-cam-text').textContent = 'Take a live photo instead'
+    const lbl = document.getElementById('photo-label')
+    lbl.textContent = '✅ ' + f.name; lbl.style.display = 'block'
   }
 
   function handleFileSelect(inputId, boxId, labelId) {
@@ -821,6 +908,7 @@
     const val = name => (form[name]?.value || '').trim()
     const services = [...form.querySelectorAll('input[name=services]:checked')].map(el => el.value)
     const photoFile = document.getElementById('photo-input').files[0]
+    const hasPhoto  = !!capturedPhotoBlob || !!photoFile
     const videoFile = document.getElementById('video-input').files[0]
     const hasVideo  = !!recordedVideoBlob || !!videoFile
     let lat = document.getElementById('lat-input').value
@@ -836,7 +924,7 @@
       !val('area')  ? 'Please enter your area / neighbourhood.' :
       !val('city')  ? 'Please enter your city.' :
       !val('state') ? 'Please select your state.' :
-      !photoFile    ? 'Please upload your passport photograph.' :
+      !hasPhoto     ? 'Please take or upload your face photo.' :
       !hasVideo     ? 'Please record or upload your short video introduction.' :
       audioChunks.length === 0 ? 'Please record your voice note (about 30 seconds).' :
       (services.some(s => ['ride_hailing','ride_hailing_keke','ride_hailing_bus','dispatch_rider'].includes(s)) && !/^\d{11}$/.test((form.nin.value || '').replace(/\s/g, ''))) ? 'Ride-hailing drivers and dispatch riders must enter a valid 11-digit NIN (it keeps riders safe).' :
@@ -879,7 +967,8 @@
     const licenseFile = document.getElementById('license-input').files[0]
     if (licenseFile) formData.append('license_photo', licenseFile)
 
-    formData.append('photo', photoFile)
+    if (capturedPhotoBlob) formData.append('photo', capturedPhotoBlob, 'face.jpg')
+    else formData.append('photo', photoFile)
     const businessPhotoFile = document.getElementById('business-photo-input').files[0]
     if (businessPhotoFile) formData.append('business_photo', businessPhotoFile)
     if (recordedVideoBlob) formData.append('video', recordedVideoBlob, 'intro.webm')
