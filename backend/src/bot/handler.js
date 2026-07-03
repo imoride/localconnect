@@ -222,7 +222,23 @@ function serviceTitleFrom(catalog, id) {
 }
 
 // ── MAIN ENTRY POINT ──────────────────────────────────────────────────────────
+// Sessions live in memory for speed but are ALSO persisted to Supabase, so a
+// server restart or deploy in the middle of someone's flow doesn't lose their
+// place (that was the "picked a vendor, jumped back to categories" bug). On each
+// message we rehydrate from the DB if memory doesn't have it, then save at the end.
 export async function handleIncomingMessage(phone, msg, displayName) {
+  if (!sessions.has(phone)) {
+    const restored = await loadSession(phone)
+    if (restored) sessions.set(phone, restored)
+  }
+  try {
+    await routeIncomingMessage(phone, msg, displayName)
+  } finally {
+    await persistSession(phone)
+  }
+}
+
+async function routeIncomingMessage(phone, msg, displayName) {
   // Extract text from Meta message types
   let text = ''
   if (msg.type === 'text') {
@@ -379,15 +395,20 @@ export async function handleIncomingMessage(phone, msg, displayName) {
 
 // ── IDLE / WELCOME ─────────────────────────────────────────────────────────────
 async function handleIdle(phone, text, session) {
+  // Match whole words only. Using substring .includes() here was a bug: a stray
+  // tap on an OLD list row (e.g. a vendor id "v::…1…" that contains "1") was read
+  // as "find a service" and restarted the flow at the category list.
+  const hasWord = words => words.some(w => new RegExp(`(^|[^a-z])${w}([^a-z]|$)`, 'i').test(text))
+
   // Handle explicit button taps / clear intents FIRST so they aren't swallowed
   // by the welcome fallback.
-  if (text === 'find_service' || ['1','find','need','looking'].some(k => text.includes(k))) {
+  if (text === 'find_service' || text === '1' || hasWord(['find', 'need', 'looking', 'service'])) {
     await renderCategories(phone, 0)
     sessions.set(phone, { step: 'selecting_category', data: {}, pager: { kind: 'category', page: 0 } })
     return
   }
 
-  if (text === 'be_a_vendor' || ['2','register','vendor','join'].some(k => text.includes(k))) {
+  if (text === 'be_a_vendor' || text === '2' || hasWord(['register', 'vendor', 'join'])) {
     await sendMessage(phone,
       `To register as a vendor, fill in this short form — takes 3 minutes:\n\n👉 ${REG_URL}\n\nYou will need:\n• Your passport photo\n• A short 30-second video introduction\n• Your service area / town\n\nOnce submitted, we review and activate your profile within *24 hours*. You will be notified on WhatsApp.`)
     return
@@ -530,9 +551,12 @@ async function renderVendors(phone, session, page) {
   const candidates = session.data.candidates || []
   const { slice, hasMore } = paginate(candidates, page)
   const rows = slice.map(v => {
+    // Only show a precise "X.Xkm" when the vendor actually shared GPS. Vendors
+    // pinned to their state-center fallback would otherwise show a misleading
+    // exact distance — for those we show their town only.
     const bits = [
       v.rating > 0 ? '⭐' + v.rating : 'New',
-      v.distance_km != null ? v.distance_km.toFixed(1) + 'km' : null,
+      (v.distance_km != null && v.location_precise) ? v.distance_km.toFixed(1) + 'km' : null,
       v.place || null,
       v.vehicle || null,
       v.nin_verified ? '✅' : null
@@ -1189,4 +1213,33 @@ async function saveBuyerLocation(phone, loc) {
   }
   if (loc.lat && loc.lng) patch.default_location = `POINT(${loc.lng} ${loc.lat})`
   await supabase.from('buyers').update(patch).eq('phone', phone)
+}
+
+// ── DURABLE SESSIONS ────────────────────────────────────────────────────────────
+// Persist conversation state so a restart/deploy mid-flow doesn't strand a user.
+const SESSION_TTL_MS = 60 * 60 * 1000 // ignore anything older than an hour
+
+async function loadSession(phone) {
+  try {
+    const { data } = await supabase
+      .from('bot_sessions').select('data, updated_at').eq('phone', phone).maybeSingle()
+    if (!data) return null
+    if (Date.now() - new Date(data.updated_at).getTime() > SESSION_TTL_MS) return null
+    return data.data || null
+  } catch { return null }
+}
+
+async function persistSession(phone) {
+  try {
+    const s = sessions.get(phone)
+    // Nothing worth keeping (fresh/idle with no order context) — drop the row so
+    // the table stays small and a stale flow can't resurface later.
+    const isEmpty = !s || ((!s.step || s.step === 'idle') && !s.data)
+    if (isEmpty) {
+      await supabase.from('bot_sessions').delete().eq('phone', phone)
+      return
+    }
+    await supabase.from('bot_sessions')
+      .upsert({ phone, data: s, updated_at: new Date().toISOString() })
+  } catch { /* persistence is best-effort — never break a live reply */ }
 }

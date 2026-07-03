@@ -86,7 +86,7 @@ export default async function vendorRoutes(fastify) {
     const { data } = await supabase.from('vendors').select('id, is_banned').eq('phone', formatted).maybeSingle()
     if (!data || data.is_banned) return reply.code(404).send({ error: 'No profile found for this number.' })
     await supabase.from('vendors').update({
-      location: `POINT(${ln} ${la})`, latitude: la, longitude: ln
+      location: `POINT(${ln} ${la})`, latitude: la, longitude: ln, location_precise: true
     }).eq('id', data.id)
     return { ok: true }
   })
@@ -223,6 +223,9 @@ export default async function vendorRoutes(fastify) {
     // centre of the vendor's state so they still appear in nearby searches.
     let lat = latitude ? Number(latitude) : null
     let lng = longitude ? Number(longitude) : null
+    // Precise only when the phone actually shared real GPS — NOT when we fall back
+    // to the state centre. Drives whether we show an exact distance to buyers.
+    const locationPrecise = !!(lat && lng && isFinite(lat) && isFinite(lng))
     if ((!lat || !lng) && state && STATE_CENTERS[state]) {
       [lat, lng] = STATE_CENTERS[state]
     }
@@ -259,6 +262,7 @@ export default async function vendorRoutes(fastify) {
       location: locationPoint,
       latitude: lat,
       longitude: lng,
+      location_precise: locationPrecise,
       device_info: parsedDevice,
       registration_ip: clientIp,
       verified_badge: /^\d{11}$/.test(cleanNin), // NIN provided => Verified badge
