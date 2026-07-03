@@ -212,6 +212,36 @@
     .page{display:none}
     .page.active{display:block;animation:pageIn .25s ease}
     @keyframes pageIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}
+
+    /* MOBILE MENU (hidden on desktop) */
+    .menu-toggle{display:none;width:40px;height:40px;flex-shrink:0;border-radius:10px;background:var(--card2);border:1px solid var(--border);color:var(--text);font-size:1.25rem;cursor:pointer;align-items:center;justify-content:center}
+    .sidebar-backdrop{display:none}
+    .refresh-btn.spinning .refresh-ico{display:inline-block;animation:spin .7s linear infinite}
+    .refresh-btn:disabled{opacity:.6;cursor:default}
+
+    /* RESPONSIVE — phones & small tablets */
+    @media (max-width: 860px){
+      .menu-toggle{display:flex}
+      .sidebar{transform:translateX(-100%);transition:transform .25s ease;box-shadow:0 0 40px rgba(0,0,0,.6)}
+      .sidebar.open{transform:translateX(0)}
+      .sidebar-backdrop{position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:95}
+      .sidebar-backdrop.open{display:block}
+      .main{margin-left:0}
+      .topbar{padding:12px 16px}
+      .content{padding:18px 14px}
+      .stats-grid{grid-template-columns:repeat(2,1fr);gap:12px}
+      .two-col,.three-col,.analytics-stats{grid-template-columns:1fr}
+      .search-bar{flex-wrap:wrap}
+      .topbar-right{gap:8px}
+      /* Wide tables scroll sideways instead of overflowing the screen */
+      .table-card{overflow-x:auto;-webkit-overflow-scrolling:touch}
+      .table-card table{min-width:600px}
+      .page-sub{display:none}
+    }
+    @media (max-width: 480px){
+      .stats-grid{grid-template-columns:1fr}
+      .stat-value{font-size:1.6rem}
+    }
   </style>
 </head>
 <body>
@@ -234,6 +264,7 @@
 
 <!-- APP -->
 <div id="app">
+<div class="sidebar-backdrop" id="sidebar-backdrop" onclick="closeSidebar()"></div>
 <div class="layout">
 
   <!-- SIDEBAR -->
@@ -302,9 +333,12 @@
   <!-- MAIN -->
   <main class="main">
     <div class="topbar">
-      <div>
-        <div class="page-title" id="topbar-title">Dashboard</div>
-        <div class="page-sub" id="topbar-sub">Welcome back — here's what's happening</div>
+      <div style="display:flex;align-items:center;gap:12px;min-width:0">
+        <button class="menu-toggle" id="menu-toggle" onclick="toggleSidebar()" aria-label="Open menu">☰</button>
+        <div style="min-width:0">
+          <div class="page-title" id="topbar-title">Dashboard</div>
+          <div class="page-sub" id="topbar-sub">Welcome back — here's what's happening</div>
+        </div>
       </div>
       <div class="topbar-right">
         <div class="live-pill">
@@ -325,7 +359,7 @@
             </div>
           </div>
         </div>
-        <button class="refresh-btn" onclick="loadCurrentPage()">↻ Refresh</button>
+        <button class="refresh-btn" onclick="refreshNow(this)"><span class="refresh-ico">↻</span> Refresh</button>
       </div>
     </div>
 
@@ -844,8 +878,19 @@ document.addEventListener('click', e => {
   if (wrap && !wrap.contains(e.target)) document.getElementById('notif-panel').classList.remove('open')
 })
 
+// ── MOBILE SIDEBAR ────────────────────────────────────────────────────────────
+function toggleSidebar() {
+  const open = document.querySelector('.sidebar').classList.toggle('open')
+  document.getElementById('sidebar-backdrop').classList.toggle('open', open)
+}
+function closeSidebar() {
+  document.querySelector('.sidebar').classList.remove('open')
+  document.getElementById('sidebar-backdrop').classList.remove('open')
+}
+
 // ── NAVIGATION ────────────────────────────────────────────────────────────────
 function showPage(name, btn) {
+  closeSidebar()  // on mobile, tapping a menu item closes the drawer
   document.querySelectorAll('.page').forEach(p => p.classList.remove('active'))
   document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'))
   document.getElementById('page-' + name).classList.add('active')
@@ -873,19 +918,39 @@ function showPage(name, btn) {
 
 function loadCurrentPage() {
   const map = { dashboard: loadDashboard, analytics: loadAnalytics, pending: loadPending, vendors: loadVendors, drivers: loadDrivers, requests: loadRequests, jobs: loadJobs, buyers: loadBuyers, payments: loadPayments, disputes: loadDisputes, receipts: loadReceipts, demand: loadDemand }
-  map[currentPage]?.()
+  return map[currentPage]?.()
+}
+
+// Refresh button in the top bar. Reloads the current page's data with clear
+// feedback (spins + toast) so it never feels like "nothing happened", and shows
+// an error toast if a query fails instead of failing silently.
+async function refreshNow(btn) {
+  if (btn) { btn.disabled = true; btn.classList.add('spinning') }
+  try {
+    await loadCurrentPage()
+    showToast('Refreshed', 'success')
+  } catch (e) {
+    showToast('Could not refresh — check your connection', 'error')
+  } finally {
+    if (btn) { btn.disabled = false; btn.classList.remove('spinning') }
+  }
 }
 
 // ── DASHBOARD STATS ───────────────────────────────────────────────────────────
 async function loadStats() {
   const [vendors, pending, buyers, requests, jobs, payments] = await Promise.all([
     sb.from('vendors').select('id', { count: 'exact' }).eq('is_active', true),
-    sb.from('vendors').select('id', { count: 'exact' }).eq('is_active', false),
+    // "Pending review" must mean NEW applications only — the same filter the
+    // Pending Review queue uses. Counting every inactive vendor wrongly counted
+    // rejected/suspended vendors, so the badge said "2" while the list was empty.
+    sb.from('vendors').select('is_rejected,is_banned,ever_activated').eq('is_active', false),
     sb.from('buyers').select('id', { count: 'exact' }),
     sb.from('service_requests').select('id', { count: 'exact' }),
     sb.from('jobs').select('id', { count: 'exact' }).eq('status', 'completed'),
     sb.from('payments').select('amount').eq('paystack_status', 'success'),
   ])
+
+  const pendingCount = (pending.data || []).filter(isPendingReview).length
 
   animateCount(document.getElementById('stat-vendors'), vendors.count ?? 0)
   animateCount(document.getElementById('stat-buyers'),  buyers.count ?? 0)
@@ -893,9 +958,16 @@ async function loadStats() {
 
   const revenue = (payments.data || []).reduce((s, p) => s + (p.amount || 0), 0)
   document.getElementById('stat-revenue').textContent = '₦' + (revenue / 100).toLocaleString()
-  document.getElementById('stat-pending-label').textContent = `${pending.count ?? 0} pending review`
+  document.getElementById('stat-pending-label').textContent = `${pendingCount} pending review`
   document.getElementById('stat-jobs-label').textContent = `${jobs.count ?? 0} completed jobs`
-  document.getElementById('pending-badge').textContent = pending.count ?? 0
+  document.getElementById('pending-badge').textContent = pendingCount
+}
+
+// One definition of "a new application awaiting review", used by the stat card,
+// the sidebar badge, the dashboard preview and the Pending page — so they always
+// agree. (Assumes the row is already is_active = false.)
+function isPendingReview(v) {
+  return !v.is_rejected && !v.is_banned && !v.ever_activated
 }
 
 async function loadDashboard() {
@@ -908,8 +980,8 @@ async function loadDashboard() {
 }
 
 async function loadDashPending() {
-  const { data: rows } = await sb.from('vendors').select('id,full_name,phone,services,city,created_at,is_rejected').eq('is_active', false).order('created_at', { ascending: false }).limit(10)
-  const data = (rows || []).filter(v => !v.is_rejected).slice(0, 5)
+  const { data: rows } = await sb.from('vendors').select('id,full_name,phone,services,city,created_at,is_rejected,is_banned,ever_activated').eq('is_active', false).order('created_at', { ascending: false }).limit(20)
+  const data = (rows || []).filter(isPendingReview).slice(0, 5)
   const el = document.getElementById('dash-pending-table')
   if (!data?.length) { el.innerHTML = `<div class="empty"><div class="icon">✅</div><p>No pending vendors</p></div>`; return }
   el.innerHTML = `<table><thead><tr><th>Name</th><th>Services</th><th>City</th><th>Action</th></tr></thead><tbody>${
@@ -1073,7 +1145,7 @@ async function loadPending() {
   const { data } = await sb.from('vendors').select('*').eq('is_active', false).order('created_at', { ascending: false })
   // Review queue = only NEW applications. Hide rejected, banned, and vendors who
   // were already reviewed/activated (so a suspended vendor never reappears here).
-  allPending = (data || []).filter(v => !v.is_rejected && !v.is_banned && !v.ever_activated)
+  allPending = (data || []).filter(isPendingReview)
   document.getElementById('pending-badge').textContent = allPending.length
   renderPending(allPending)
 }
