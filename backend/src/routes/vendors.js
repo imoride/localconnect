@@ -14,6 +14,38 @@ function requireAdmin(req, reply, done) {
   done()
 }
 
+// Lightweight per-IP rate limiter for the public (unauthenticated) endpoints, to
+// stop scripted abuse without affecting real users. In-memory + fail-open: if
+// anything goes wrong it lets the request through, so it can never cause an
+// outage. Limits are generous — a normal person won't reach them.
+const rateBuckets = new Map() // key -> { count, resetAt }
+function clientIpOf(req) {
+  return req.headers['cf-connecting-ip']
+    || (req.headers['x-forwarded-for'] || '').split(',')[0].trim()
+    || req.ip
+}
+function rateLimit(name, max, windowMs) {
+  return function (req, reply, done) {
+    try {
+      const id = `${name}:${clientIpOf(req)}`
+      const now = Date.now()
+      let b = rateBuckets.get(id)
+      if (!b || now > b.resetAt) { b = { count: 0, resetAt: now + windowMs }; rateBuckets.set(id, b) }
+      b.count++
+      if (b.count > max) {
+        reply.code(429).send({ error: 'Too many requests. Please wait a moment and try again.' })
+        return
+      }
+    } catch { /* fail open — never block a real user because of the limiter */ }
+    done()
+  }
+}
+// Prune expired buckets every 10 min so the map can't grow without bound.
+setInterval(() => {
+  const now = Date.now()
+  for (const [k, b] of rateBuckets) if (now > b.resetAt) rateBuckets.delete(k)
+}, 10 * 60 * 1000).unref?.()
+
 // Approximate centre [lat, lng] of each state the form offers — used as a
 // fallback location when a vendor's phone cannot share GPS.
 const STATE_CENTERS = {
@@ -63,7 +95,7 @@ export default async function vendorRoutes(fastify) {
   // Quick public check so the form can tell someone "you've already registered"
   // as soon as they type their number. Returns a status only (no personal data),
   // and never reveals a ban (a banned number looks the same as 'registered').
-  fastify.get('/check-phone', async (req, reply) => {
+  fastify.get('/check-phone', { preHandler: rateLimit('check-phone', 40, 60 * 1000) }, async (req, reply) => {
     const formatted = normalizeNgPhone(req.query.phone || '')
     if (!formatted) return { status: 'new' }
     const { data } = await supabase
@@ -75,7 +107,7 @@ export default async function vendorRoutes(fastify) {
 
   // An already-registered vendor updates their location (e.g. after moving) from
   // the web form — no need to re-register everything.
-  fastify.post('/update-location', async (req, reply) => {
+  fastify.post('/update-location', { preHandler: rateLimit('update-location', 15, 5 * 60 * 1000) }, async (req, reply) => {
     const { phone, latitude, longitude } = req.body || {}
     const formatted = normalizeNgPhone(phone)
     if (!formatted) return reply.code(400).send({ error: 'Enter a valid Nigerian phone number' })
@@ -92,7 +124,7 @@ export default async function vendorRoutes(fastify) {
   })
 
   // Register a new vendor (called from the registration web form as multipart/form-data)
-  fastify.post('/register', async (req, reply) => {
+  fastify.post('/register', { preHandler: rateLimit('register', 20, 10 * 60 * 1000) }, async (req, reply) => {
     if (!req.isMultipart()) {
       return reply.code(400).send({ error: 'Expected a multipart form submission' })
     }
